@@ -17,6 +17,9 @@ binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releas
   case's arguments; a case is the same when its name and arguments are,
   and the answers of cases no longer in the file are left out. A judge is
   asked again.
+- Fix: a run that died while a `fork` was being copied (before the copy's
+  first snapshot) could not be resumed ("cannot read the first snapshot").
+  Such a copy was never used by a call: the resumed run makes it again.
 
 ## 0.30.0 (2026-11-28)
 
