@@ -70,6 +70,9 @@ struct State {
     servers: HashMap<Vec<String>, Arc<mcp::Server>>,
     /// The program's tools, to compare with what their servers say.
     declared: HashMap<String, annotations::Declared>,
+    /// Model ids asked in place of others (`calyx eval --models`). Here, not
+    /// in the program: its hash, and so `replay`, stay the same.
+    model_ids: HashMap<String, String>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -83,7 +86,13 @@ pub fn configure(config: Config, fake_models: bool) {
         agent: llm::agent(),
         servers: HashMap::new(),
         declared: HashMap::new(),
+        model_ids: HashMap::new(),
     });
+}
+
+/// Asks `to` wherever the program asks the model `from`, for the next runs.
+pub fn replace_models(ids: Vec<(String, String)>) {
+    with_state(|st| st.model_ids = ids.into_iter().collect());
 }
 
 /// The program's tools: on its first call, each one is compared with what
@@ -111,13 +120,17 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
         agent: llm::agent(),
         servers: HashMap::new(),
         declared: HashMap::new(),
+        model_ids: HashMap::new(),
     });
     f(st)
 }
 
 fn model_call(req: &Value) -> Result<Value, IoError> {
+    let asked = req["model"].as_str().unwrap_or_default();
+    let model =
+        with_state(|st| st.model_ids.get(asked).cloned()).unwrap_or_else(|| asked.to_owned());
     let r = llm::ModelRequest {
-        model: req["model"].as_str().unwrap_or_default().to_owned(),
+        model,
         prompt: req["prompt"].as_str().unwrap_or_default().to_owned(),
         messages: req.get("messages").filter(|m| !m.is_null()).cloned(),
         tools: req.get("tools").filter(|t| !t.is_null()).cloned(),

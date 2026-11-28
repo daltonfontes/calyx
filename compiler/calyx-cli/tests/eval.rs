@@ -200,3 +200,85 @@ fn models_are_compared() {
         assert!(r["input_tokens"].as_f64().unwrap() > 0.0);
     }
 }
+
+/// A judge: a graph as the score, which asks a model. It is a run with
+/// its journal, it costs apart from the agent, and `--models` leaves its
+/// model as it is. The agent's model has no provider: only `--models`
+/// (`fake-other`) makes it answer.
+const JUDGED: &str = r#"
+model agent = "nowhere-agent"
+model judge = "JUDGE"
+
+type Grade:
+    score: Float
+
+prompt answer(q: Text) -> Text:
+    """
+    {q}
+    """
+
+prompt grade(expected: Text, got: Text) -> Grade:
+    """
+    Expected {expected}, got {got}.
+    """
+
+graph reply(q: Text) -> Text:
+    return agent(answer(q))
+
+graph judged(expected: Text, got: Text) -> Float:
+    g = judge(grade(expected, got))
+    return g.score
+
+eval quality on reply:
+    cases "judged.jsonl"
+    score judged
+"#;
+
+fn judged(d: &Dir, judge: &str) {
+    std::fs::write(d.0.join("j.clyx"), JUDGED.replace("JUDGE", judge)).unwrap();
+    std::fs::write(
+        d.0.join("judged.jsonl"),
+        "{\"args\": {\"q\": \"hi\"}, \"expected\": \"hello\"}\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_judge_is_a_graph_with_its_own_run_and_model() {
+    let d = Dir::new("judge");
+    judged(&d, "fake-judge");
+    let out = json(&d.calyx(&["eval", "j.clyx", "--models", "fake-other", "--json"]));
+    let r = &out[0]["results"][0];
+    assert_eq!(r["model_calls"], 1.0);
+    assert_eq!(r["judge"]["graph"], "judged");
+    assert_eq!(r["judge"]["model_calls"], 1.0);
+    let case = &r["cases"][0];
+    assert!(case["grade"].is_number(), "{case}");
+    // Both runs are in the journal, and replay: `--models` did not change
+    // the program.
+    for run in [&case["run"], &case["judge_run"]] {
+        let replay = d.calyx(&["replay", run.as_str().unwrap()]);
+        assert!(replay.status.success(), "{}", text(&replay.stderr));
+    }
+}
+
+#[test]
+fn models_leaves_the_judges_model_as_it_is() {
+    let d = Dir::new("judge-kept");
+    judged(&d, "nowhere-judge");
+    let out = json(&d.calyx(&[
+        "eval",
+        "j.clyx",
+        "--models",
+        "fake-other",
+        "--json",
+        "--no-journal",
+    ]));
+    let case = &out[0]["results"][0]["cases"][0];
+    assert!(case["answer"].is_string(), "the agent answered: {case}");
+    let err = case["error"].as_str().unwrap();
+    assert!(
+        err.contains("nowhere-judge"),
+        "the judge kept its model: {err}"
+    );
+}

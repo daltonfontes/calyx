@@ -33,3 +33,22 @@ eval e on g:
     cases "e.jsonl"
     score wrong_type
     repeat 0
+
+# A judge (a graph as the score) only reads, and is not the graph itself.
+
+tool save(x: Text) -> Unit:
+    effect write once
+    idempotency_key x
+    on_uncertain pause
+
+graph writes(answer: Answer) -> Bool:
+    saved = save(answer.text)
+    return true
+
+eval f on g:
+    cases "f.jsonl"
+    score writes
+
+eval h on g:
+    cases "h.jsonl"
+    score g

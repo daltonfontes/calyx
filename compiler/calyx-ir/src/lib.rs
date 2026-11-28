@@ -573,6 +573,8 @@ pub struct Eval {
     pub answer: String,
     /// What the score gives: `Bool`, or a number from 0 to 1.
     pub grade: String,
+    /// The score is a graph (a judge, which may ask a model), not a `def`.
+    pub judge: bool,
     /// JSON Schema of one line of the cases: `{"args": {...}, "expected": ...}`.
     pub case_schema: String,
 }

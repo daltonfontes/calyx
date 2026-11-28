@@ -1,16 +1,21 @@
 # Avaliação de um agente (`calyx eval`).
 #
-# `triar` classifica um chamado de suporte. O `eval` roda cada caso de
-# `triagem.jsonl` (os argumentos do grafo e a categoria esperada) e dá a
+# `triar` classifica um chamado de suporte. O eval `triagem` roda cada caso
+# de `triagem.jsonl` (os argumentos do grafo e a categoria esperada) e dá a
 # nota de cada resposta com `acertou`, um `def`: puro, então a mesma
 # resposta tem sempre a mesma nota. Cada caso roda 3 vezes, para ver a
 # variação do modelo.
 #
+# O eval `resumos` dá a nota com um juiz: um grafo que pergunta a outro
+# modelo se o resumo combina com a categoria. Com `--models`, os modelos
+# do juiz ficam como estão: muda quem responde, não quem dá a nota.
+#
 #   calyx eval examples/evals/triagem.clyx --fake-models
-#   calyx eval examples/evals/triagem.clyx --models lite,flash --min 0.9
+#   calyx eval examples/evals/triagem.clyx --eval triagem --models lite,flash --min 0.9
 
 model lite = "gemini-3.5-flash-lite"
 model flash = "gemini-3.5-flash"
+model juiz = "gemini-3.5-pro"
 
 type Category = Billing | Bug | Account | Other
 
@@ -35,3 +40,24 @@ eval triagem on triar:
     cases "triagem.jsonl"
     score acertou
     repeat 3
+
+type Nota:
+    nota: Float
+    motivo: Text
+
+prompt julgar(categoria: Category, resumo: Text) -> Nota:
+    """
+    Um atendente resumiu um chamado de suporte da categoria {categoria}.
+    Dê uma nota de 0 a 1: o resumo é uma frase clara sobre um problema
+    dessa categoria? Explique a nota em `motivo`.
+
+    Resumo: {resumo}
+    """
+
+graph julgar_resumo(expected: Category, answer: Triage) -> Float:
+    n = juiz(julgar(expected, answer.summary))
+    return n.nota
+
+eval resumos on triar:
+    cases "triagem.jsonl"
+    score julgar_resumo

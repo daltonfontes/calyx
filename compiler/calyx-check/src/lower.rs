@@ -236,12 +236,18 @@ pub fn lower(program: &Program, out: &mut ir::Program) {
             props.join(","),
             required.join(",")
         );
-        let expected = e
-            .score
-            .as_ref()
-            .and_then(|s| cx.defs.get(s.name.as_str()))
-            .filter(|(_, def)| def.params.len() == 2)
-            .map(|(_, def)| cx.schema(&def.params[0].ty, 0));
+        let score = e.score.as_ref().map(|s| s.name.as_str());
+        let score_params = score.and_then(|s| {
+            cx.defs.get(s).map(|(_, d)| &d.params).or_else(|| {
+                program.decls.iter().find_map(|d| match d {
+                    Decl::Graph(g) if g.name.name == s => Some(&g.params),
+                    _ => None,
+                })
+            })
+        });
+        let expected = score_params
+            .filter(|ps| ps.len() == 2)
+            .map(|ps| cx.schema(&ps[0].ty, 0));
         ev.case_schema = match expected {
             Some(x) => format!(
                 "{{\"type\":\"object\",\"properties\":{{\"args\":{args},\"expected\":{x}}},\"required\":[\"args\",\"expected\"]}}"
