@@ -105,7 +105,13 @@ pub fn check_file(name: &str, path: &Path, text: &str, within: Option<&Path>) ->
             let mut fail =
                 |what: &str, why: String| problems.push((i, imp.span, what.to_owned(), why));
             let written = Path::new(&imp.path);
-            if written.is_absolute() || imp.path.is_empty() {
+            // `/x.clyx` too, which on Windows is not "absolute" (no drive)
+            // but still starts at a root.
+            if written.is_absolute()
+                || written.has_root()
+                || imp.path.starts_with(['/', '\\'])
+                || imp.path.is_empty()
+            {
                 fail(
                     "an import is a path relative to this file",
                     format!("`{}`", imp.path),
