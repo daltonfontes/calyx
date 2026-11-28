@@ -69,35 +69,40 @@ error[E0603]: unknown field
 Location: m6_errors.clyx:62:52
 
 error[E0638]: `requires` may only use operators and values
-- expected : comparisons, `+ - * /`, `and`, `or`, `not`, `state.field` and values of the graph
+- expected : comparisons, `+ - * /`, `in`, `and`, `or`, `not`, lists, `state.field` and values of the graph
 - observed : a call or another construct the tool cannot evaluate
 Location: m6_errors.clyx:63:18
+
+error[E0638]: `requires` may only use operators and values
+- expected : comparisons, `+ - * /`, `in`, `and`, `or`, `not`, lists, `state.field` and values of the graph
+- observed : a call or another construct the tool cannot evaluate
+Location: m6_errors.clyx:64:38
 
 error[E0614]: condition is not a `Bool`
 - expected : `Bool`
 - observed : `Float`
-Location: m6_errors.clyx:64:18
+Location: m6_errors.clyx:65:18
 
 error[E0636]: `requires` needs a write tool that declares `checks`
 - expected : a `write` or `write once` tool with `checks StateType`: the tool validates the conditions
 - observed : `lookup` is `read`: preconditions guard writes
-Location: m6_errors.clyx:65:9
+Location: m6_errors.clyx:66:9
 
 warning[W0602]: external writes without a defined order
 - expected : `f after a` (or `a after f`), a value one passes to the other, or `unordered a, f` if the writes commute
 - observed : `a` and `f` both write outside the run and may run at the same time
-Location: m6_errors.clyx:67:5
+Location: m6_errors.clyx:68:5
 
 error[E0640]: an agent cannot use a `write once` tool
 - expected : `write once` calls as steps of the graph, e.g. after the agent, with its answer
 - observed : `mail` is `write once`
-Location: m6_errors.clyx:68:16
+Location: m6_errors.clyx:69:16
 
 error[E0639]: `after` names something that is not a step
 - expected : a step of this graph (`name = ...`)
 - observed : `nowhere`
-Location: m6_errors.clyx:73:13
+Location: m6_errors.clyx:74:13
 
 error[E0639]: a step cannot come after itself
 - observed : `b after b`
-Location: m6_errors.clyx:74:13
+Location: m6_errors.clyx:75:13

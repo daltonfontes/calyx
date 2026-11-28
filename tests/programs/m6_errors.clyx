@@ -61,6 +61,7 @@ graph g(to: Text, amount: Float) -> Text:
     d = charge2(to, amount):
         requires state.balance >= amount and state.owner == to
         requires len(to) > 0
+        requires state.owner in [to, lower(to)]
         requires state.balance
     e = lookup(to):
         requires state.balance > 0
