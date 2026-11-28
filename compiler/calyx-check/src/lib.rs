@@ -11,7 +11,10 @@ mod lower;
 mod sema;
 mod types;
 
-use calyx_syntax::{Diagnostic, Severity, Source, parse};
+use std::path::{Path, PathBuf};
+
+use calyx_syntax::ast::Decl;
+use calyx_syntax::{Diagnostic, Severity, Source, Span, parse};
 
 /// Result of checking one source file.
 #[derive(Debug)]
@@ -21,6 +24,10 @@ pub struct Report {
     pub diagnostics: Vec<Diagnostic>,
     /// The compiled template. Only meaningful when there are no errors.
     pub ir: calyx_ir::Program,
+    /// For each file of the program (as in `source.files()`), the `import`
+    /// of the first file that brought it in: where a problem in it is shown
+    /// to an editor of the first file.
+    pub via: Vec<Option<Span>>,
 }
 
 impl Report {
@@ -43,12 +50,149 @@ impl Report {
     pub fn to_json(&self) -> String {
         Diagnostic::list_to_json(&self.diagnostics, &self.source)
     }
+
+    /// The diagnostics as an editor of the first file shows them: one in an
+    /// imported file is put on the `import` that brought it in, with where
+    /// it is in its own file.
+    pub fn in_first_file(&self) -> Vec<Diagnostic> {
+        self.diagnostics
+            .iter()
+            .map(|d| {
+                let i = self.source.file_index(d.span.start);
+                match self.via.get(i).copied().flatten() {
+                    Some(at) if i > 0 => {
+                        let lc = self.source.line_col(d.span.start);
+                        let mut moved = d.clone();
+                        moved.message = format!(
+                            "in {}:{}:{}: {}",
+                            self.source.file_name(d.span.start),
+                            lc.line,
+                            lc.col,
+                            d.message
+                        );
+                        moved.span = at;
+                        moved
+                    }
+                    _ => d.clone(),
+                }
+            })
+            .collect()
+    }
 }
 
-/// Checks a Calyx program.
+/// Checks the program in `path`, whose text is `text` (as an editor has it,
+/// saved or not), with the files it imports, and theirs. `name` is how the
+/// first file is called in messages; an imported one, by its path from the
+/// first one's folder. With `within`, no import may lead out of that folder
+/// (Calyx Studio's workspace).
+pub fn check_file(name: &str, path: &Path, text: &str, within: Option<&Path>) -> Report {
+    let dir = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let base = std::fs::canonicalize(&dir).unwrap_or(dir.clone());
+    let mut files: Vec<(String, String)> = vec![(name.to_owned(), text.to_owned())];
+    let mut dirs: Vec<PathBuf> = vec![dir];
+    let mut seen: Vec<PathBuf> = std::fs::canonicalize(path).into_iter().collect();
+    let mut via: Vec<Option<Span>> = vec![None];
+    // Problems with an import: in which file, where in it, what.
+    let mut problems: Vec<(usize, Span, String, String)> = Vec::new();
+    let mut i = 0;
+    while i < files.len() {
+        let (program, _) = parse(&files[i].1);
+        for d in &program.decls {
+            let Decl::Import(imp) = d else { continue };
+            let mut fail =
+                |what: &str, why: String| problems.push((i, imp.span, what.to_owned(), why));
+            let written = Path::new(&imp.path);
+            if written.is_absolute() || imp.path.is_empty() {
+                fail(
+                    "an import is a path relative to this file",
+                    format!("`{}`", imp.path),
+                );
+                continue;
+            }
+            if written.extension().is_none_or(|e| e != "clyx") {
+                fail("only `.clyx` files are imported", format!("`{}`", imp.path));
+                continue;
+            }
+            let full = match std::fs::canonicalize(dirs[i].join(written)) {
+                Ok(f) if f.is_file() => f,
+                _ => {
+                    fail(
+                        "no such file to import",
+                        format!("`{}`, from this file's folder", imp.path),
+                    );
+                    continue;
+                }
+            };
+            if let Some(w) = within
+                && !std::fs::canonicalize(w).is_ok_and(|w| full.starts_with(w))
+            {
+                fail(
+                    "an import may not lead out of the workspace",
+                    format!("`{}`", imp.path),
+                );
+                continue;
+            }
+            if seen.contains(&full) {
+                continue; // each file once, also in a cycle
+            }
+            let read = std::fs::read_to_string(&full).map(|t| t.replace("\r\n", "\n"));
+            let Ok(t) = read else {
+                fail("cannot read the file to import", format!("`{}`", imp.path));
+                continue;
+            };
+            // With `/` on every system, as written in the `import`.
+            let shown = full
+                .strip_prefix(&base)
+                .map_or_else(|_| full.display().to_string(), |p| p.display().to_string())
+                .replace('\\', "/");
+            seen.push(full.clone());
+            dirs.push(full.parent().map_or_else(PathBuf::new, Path::to_path_buf));
+            via.push(if i == 0 { Some(imp.span) } else { via[i] });
+            files.push((shown, t));
+        }
+        i += 1;
+    }
+    let source = Source::with_files(&files);
+    let starts: Vec<u32> = source.files().iter().map(|(s, _)| *s).collect();
+    let extra: Vec<Diagnostic> = problems
+        .into_iter()
+        .map(|(f, span, what, why)| {
+            let shift = starts[f];
+            Diagnostic::error(
+                "E0115",
+                what,
+                Span {
+                    start: span.start + shift,
+                    end: span.end + shift,
+                },
+            )
+            .observed(why)
+        })
+        .collect();
+    let mut report = check_source(source, extra);
+    report.via = via;
+    report
+}
+
+/// Checks a Calyx program, as one text: its `import`s are not read (see
+/// [`check_file`]).
 pub fn check(name: &str, text: &str) -> Report {
-    let source = Source::new(name, text);
-    let (program, mut diagnostics) = parse(&source.text);
+    check_source(Source::new(name, text), Vec::new())
+}
+
+fn check_source(source: Source, extra: Vec<Diagnostic>) -> Report {
+    let (mut program, mut diagnostics) = parse(&source.text);
+    diagnostics.extend(extra);
+    // An imported file's evals are its own: `calyx eval` runs the first
+    // file's, with cases next to it.
+    if let Some(&(second, _)) = source.files().get(1) {
+        program
+            .decls
+            .retain(|d| !matches!(d, Decl::Eval(e) if e.span.start >= second));
+    }
     let mut ir = sema::check_program(&program, &mut diagnostics);
     // "Value is never used" is noise while the program still has errors.
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
@@ -57,10 +201,12 @@ pub fn check(name: &str, text: &str) -> Report {
         lower::lower(&program, &mut ir);
     }
     diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
+    let via = vec![None; source.files().len()];
     Report {
         source,
         diagnostics,
         ir,
+        via,
     }
 }
 
@@ -73,6 +219,7 @@ pub fn lex_only(name: &str, text: &str) -> Report {
         source,
         diagnostics,
         ir: calyx_ir::Program::default(),
+        via: vec![None],
     }
 }
 

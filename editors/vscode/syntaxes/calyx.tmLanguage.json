@@ -59,7 +59,7 @@
       }
     },
     "keyword": {
-      "match": "\\b(agent|loop|rounds|carry|match|case|done|next|if|elif|else|for|each|in|race|first|where|none|on|try|return|limits|requires|require|deny|from|after|unordered|compensate|fork|reads|edits|key|receive|about|timeout|send|ask|decreases|tools|skills|task|max_turns|turn_limit|stuck|final_answer|max|last|fail|cases|score|repeat|and|or|not)\\b",
+      "match": "\\b(agent|loop|rounds|carry|match|case|done|next|if|elif|else|for|each|in|race|first|where|none|on|try|return|limits|requires|require|deny|from|after|unordered|compensate|fork|reads|edits|key|receive|about|timeout|send|ask|decreases|tools|skills|task|max_turns|turn_limit|stuck|final_answer|max|last|fail|cases|score|repeat|import|and|or|not)\\b",
       "name": "keyword.control.calyx"
     },
     "effect": {

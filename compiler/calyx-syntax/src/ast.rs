@@ -28,6 +28,7 @@ pub enum Decl {
     Policy(PolicyDecl),
     Skill(SkillDecl),
     Eval(EvalDecl),
+    Import(ImportDecl),
 }
 
 impl Decl {
@@ -44,8 +45,21 @@ impl Decl {
             Decl::Policy(d) => &d.tool,
             Decl::Skill(d) => &d.name,
             Decl::Eval(d) => &d.name,
+            Decl::Import(d) => &d.name,
         }
     }
+}
+
+/// `import "shared.clyx"`: the declarations of another file, relative to
+/// this one, are part of the program. Read by `calyx_check::check_file`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportDecl {
+    /// The path as written.
+    pub path: String,
+    /// The path again, where its text is: what a declaration's name is for
+    /// the rest of the compiler (an import declares no name).
+    pub name: Ident,
+    pub span: Span,
 }
 
 /// `eval name on graph:` then `cases "file.jsonl"`, `score check` and,

@@ -356,7 +356,7 @@ fn case_in_process(input: &str) -> Value {
         Ok(s) => s,
         Err(e) => return json!({"error": format!("cannot read `{}`: {e}", file.display())}),
     };
-    let report = calyx_check::check(&file.display().to_string(), &source);
+    let report = calyx_check::check_file(&file.display().to_string(), &file, &source, None);
     if report.has_errors() {
         return json!({"error": format!("the program does not check:\n{}", report.render())});
     }
@@ -455,7 +455,7 @@ pub fn eval(args: &[String]) -> ExitCode {
         }
     };
     let name = flags.file.display().to_string();
-    let report = calyx_check::check(&name, &source);
+    let report = calyx_check::check_file(&name, &flags.file, &source, None);
     if report.has_errors() {
         print!("{}", report.render());
         return ExitCode::from(1);
@@ -547,13 +547,15 @@ pub fn eval(args: &[String]) -> ExitCode {
                 ev.answer, ev.grade, ev.score
             ),
         };
-        let scored = calyx_check::check(
+        let scored = calyx_check::check_file(
             &name,
+            &flags.file,
             &if ev.judge {
                 source.clone()
             } else {
                 format!("{source}{wrapper}")
             },
+            None,
         );
         if scored.has_errors() {
             print!("{}", scored.render());

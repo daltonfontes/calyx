@@ -7,6 +7,22 @@ the binary of that version, which the installers keep (see
 [docs/operacao.md](docs/operacao.md), section 4). Every release, with its
 binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releases).
 
+## 0.36.0 (2026-11-28)
+
+- Modules: `import "file.clyx"` puts another file's declarations in the
+  program (one namespace). The path is relative to the importing file;
+  each file comes in once, also in a cycle; a missing file, an absolute
+  path or a file that is not `.clyx` is `E0115` on the `import`, and a
+  name declared in two files is `E0201`.
+- Diagnostics name the file they are in (`Location: lib/types.clyx:5:6`;
+  `file`, `line`, `column`, `start` and `end` in that file in
+  `--format json`). In the editor (LSP) and in Calyx Studio, a problem in
+  an imported file shows on the `import` that brings it in; Studio never
+  reads an import outside its folder.
+- `check`, `run`, `resume`, `replay`, `serve`, `eval` and `calyx build`
+  read the imports; a built binary carries every file and runs without
+  them. An imported file's evals are not run with the importing file's.
+
 ## 0.35.0 (2026-11-28)
 
 - Calyx Studio has a **Providers** tab: each model of the file, the

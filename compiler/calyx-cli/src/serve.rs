@@ -123,7 +123,7 @@ pub fn serve(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let report = calyx_check::check(&file, &text);
+    let report = calyx_check::check_file(&file, Path::new(&file), &text, None);
     if report.has_errors() {
         // stdout is the protocol: diagnostics go to stderr.
         eprint!("{}", report.render());

@@ -70,6 +70,22 @@ Exemplos completos: [`examples/research.clyx`](../../examples/research.clyx) (ve
 
 ## 4. Declarações de topo
 
+### 4.0 Arquivos (`import`)
+
+```
+import "tipos.clyx"
+import "lib/prompts.clyx"
+```
+
+Um programa pode ser vários arquivos. `import "caminho.clyx"` põe as declarações de outro arquivo no programa: tipos, modelos, tools, prompts, `def`s, grafos, entidades, roteadores, políticas e skills de um ficam visíveis em todos, num espaço de nomes só.
+
+- **O caminho** é relativo ao arquivo que importa, termina em `.clyx` e não é absoluto; um arquivo que não existe, um caminho absoluto ou um arquivo de outro tipo é erro na linha do `import` (`E0115`). No Calyx Studio, nenhum `import` sai da pasta aberta.
+- **Cada arquivo entra uma vez**, mesmo importado por vários ou num ciclo (`a` importa `b`, que importa `a`).
+- **Um nome declarado em dois arquivos** é o erro de sempre, `E0201`, no segundo.
+- **Os erros dizem o arquivo:** `Location: lib/tipos.clyx:5:6`, e, no JSON do `calyx check --format json`, `file` com `line`, `column`, `start` e `end` dentro desse arquivo. No editor (LSP) e no Studio, um problema num arquivo importado aparece na linha do `import` que o trouxe, com onde ele está (`in lib/tipos.clyx:5:6: ...`).
+- **Um eval é do seu arquivo:** o `calyx eval` roda os evals do arquivo que recebe, não os dos importados (os casos ficam ao lado de cada um).
+- **O programa é o conjunto:** o hash, a retomada e o `replay` usam todos os arquivos. Mudar um arquivo importado muda o programa como mudar o principal. O `calyx build` leva todos para dentro do executável, que roda sem eles ao lado.
+
 ### 4.1 Modelo
 
 ```
