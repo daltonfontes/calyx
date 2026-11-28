@@ -790,3 +790,74 @@ graph main(order: Order, n: Nat) -> Text:
     );
     assert_eq!(main["line"], 11);
 }
+
+#[test]
+fn runs_an_eval_of_the_file_and_grades_it_again() {
+    let s = Studio::start("eval", &[]);
+    std::fs::write(
+        s.dir.join("ws/e.clyx"),
+        r#"type Kind = Even | Odd
+
+graph classify(n: Nat) -> Kind:
+    return Even if n % 2 == 0 else Odd
+
+def right(expected: Kind, answer: Kind) -> Bool:
+    return answer == expected
+
+eval parity on classify:
+    cases "cases.jsonl"
+    score right
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        s.dir.join("ws/cases.jsonl"),
+        "{\"name\": \"two\", \"args\": {\"n\": 2}, \"expected\": \"Even\"}\n{\"name\": \"five\", \"args\": {\"n\": 5}, \"expected\": \"Even\"}\n",
+    )
+    .unwrap();
+    // The page lists the file's evals.
+    let p = json(&s.get("/api/program?path=e.clyx").1);
+    assert_eq!(p["evals"][0]["name"], "parity", "{p}");
+    assert_eq!(p["evals"][0]["graph"], "classify");
+    assert_eq!(p["evals"][0]["cases"], "cases.jsonl");
+    let eval = |body: &str| {
+        let (status, out) = s.post("/api/eval?path=e.clyx", body);
+        assert_eq!(status, 200, "{out}");
+        let key = json(&out)["key"].as_u64().unwrap();
+        for _ in 0..300 {
+            let state = json(&s.get(&format!("/api/run?key={key}")).1);
+            if state["status"] != "running" {
+                return state;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("the eval did not end");
+    };
+    let state = eval(r#"{"eval": "parity", "fake": true, "jobs": 2}"#);
+    assert_eq!(state["status"], "finished", "{state}");
+    let out = json(state["output"].as_str().unwrap());
+    let r = &out[0]["results"][0];
+    assert_eq!(r["passed"], 1);
+    let run = r["cases"][1]["run"].as_str().unwrap().to_owned();
+    // The failing case's run opens as any past run.
+    let j = json(&s.get(&format!("/api/journal?path=e.clyx&id={run}")).1);
+    assert!(j.get("calls").is_some() || j.get("status").is_some(), "{j}");
+    // Graded again, without running.
+    let again = eval(r#"{"eval": "parity", "regrade": true}"#);
+    let out = json(again["output"].as_str().unwrap());
+    assert!(out[0]["regraded"].is_string(), "{out}");
+    // Only names reach the command line.
+    assert_eq!(
+        s.post("/api/eval?path=e.clyx", r#"{"eval": "--json; rm"}"#)
+            .0,
+        400
+    );
+    assert_eq!(
+        s.post(
+            "/api/eval?path=e.clyx",
+            r#"{"eval": "parity", "models": "a b"}"#
+        )
+        .0,
+        400
+    );
+}

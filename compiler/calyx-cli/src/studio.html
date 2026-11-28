@@ -293,6 +293,20 @@ dialog .check small { color: var(--muted); }
 .prob .msg div { color: var(--muted); font-size: 12px; }
 .prob .at { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
 .none { padding: 6px 12px 10px; color: var(--muted); }
+.evals { padding: 4px 0 8px; }
+.ev { border-top: 1px solid var(--line); }
+.ev .rhead input[type=text] { width: 180px; }
+.ev .rhead input[type=number] { width: 56px; }
+.ev .rhead label { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.ev table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ev th { text-align: left; font-weight: 600; font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); padding: 4px 12px; }
+.ev td { padding: 4px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+.ev td.ans { font-family: var(--mono); font-size: 12px; color: var(--muted); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev tr.bad td.g { color: var(--err); font-weight: 600; } .ev tr.good td.g { color: var(--accent); font-weight: 600; }
+.ev .sum { padding: 6px 12px; font-size: 12.5px; }
+.ev .sum b { font-size: 14px; }
+.ev .model { padding: 8px 12px 0; font-weight: 600; }
+.ev td button { padding: 2px 8px; font-size: 11.5px; }
 
 @media (max-width: 760px) {
   .app { grid-template-columns: 1fr; }
@@ -430,11 +444,12 @@ dialog .check small { color: var(--muted); }
 </dialog>
 
 <footer id="problems">
-  <div class="fbar" id="fbar"><button class="ftab on" data-tab="p">Problems <span id="pcount"></span></button><button class="ftab" data-tab="r" id="runTab" hidden>Run <span id="rstat"></span></button><button class="ftab" data-tab="h" id="histTab">Runs <span id="hcount"></span></button><button class="ftab" data-tab="m" id="mcpTab" title="This program as an MCP server: what an agent sees">MCP <span id="mstat"></span></button><span class="spacer"></span><span id="ptoggle">▾</span></div>
+  <div class="fbar" id="fbar"><button class="ftab on" data-tab="p">Problems <span id="pcount"></span></button><button class="ftab" data-tab="r" id="runTab" hidden>Run <span id="rstat"></span></button><button class="ftab" data-tab="h" id="histTab">Runs <span id="hcount"></span></button><button class="ftab" data-tab="m" id="mcpTab" title="This program as an MCP server: what an agent sees">MCP <span id="mstat"></span></button><button class="ftab" data-tab="e" id="evalTab" title="Run the file's evals and grade the answers">Evals <span id="estat"></span></button><span class="spacer"></span><span id="ptoggle">▾</span></div>
   <div class="list" id="plist"></div>
   <div class="list" id="rlist" hidden></div>
   <div class="list runs" id="hlist" hidden></div>
   <div class="list" id="mlist" hidden></div>
+  <div class="list" id="elist" hidden></div>
 </footer>
 
 <script>
@@ -997,9 +1012,10 @@ $("fbar").onclick = (e) => {
 };
 function showTab(tab) {
   for (const b of document.querySelectorAll(".ftab")) b.classList.toggle("on", b.dataset.tab === tab);
-  $("plist").hidden = tab !== "p"; $("rlist").hidden = tab !== "r"; $("hlist").hidden = tab !== "h"; $("mlist").hidden = tab !== "m";
+  $("plist").hidden = tab !== "p"; $("rlist").hidden = tab !== "r"; $("hlist").hidden = tab !== "h"; $("mlist").hidden = tab !== "m"; $("elist").hidden = tab !== "e";
   $("problems").classList.toggle("wide", tab !== "p");
   if (tab === "m") paintMcp();
+  if (tab === "e") paintEvals();
   if (tab === "h") loadRuns();
   $("problems").classList.remove("closed"); $("ptoggle").textContent = "▾";
 }
@@ -1593,6 +1609,78 @@ async function callMcp(tool, props) {
     m.result = v.error ? { error: JSON.stringify(v.error) } : { ...v.result, run: meta["calyx/run"] || null, replayed: !!meta["calyx/replayed"] };
   }
   await refreshMcpLog(); paintMcp(); loadRuns();
+}
+
+/* ---------- evals ---------- */
+// The file's evals: run one (`calyx eval --json`), see each case's grade,
+// open the run of a case that failed.
+state.evals = {};
+function paintEvals() {
+  const el = $("elist"), list = (state.last && state.last.evals) || [];
+  const running = Object.values(state.evals).some((e) => e.key != null && !e.done);
+  $("estat").innerHTML = running ? `<span class="rs-running">●</span>` : list.length ? `(${list.length})` : "";
+  if (!list.length) {
+    el.innerHTML = `<div class="mcp-intro"><p>This file has no <code>eval</code>. An eval runs a graph on a file of cases and grades each answer with a <code>def</code> (or a judge graph):<br><code>eval name on graph:</code> · <code>cases "cases.jsonl"</code> · <code>score check</code> · <code>repeat 3</code></p></div>`;
+    return;
+  }
+  el.innerHTML = `<div class="evals">${list.map((ev) => {
+    const st = state.evals[ev.name] || {};
+    const res = st.out && st.out[0];
+    const results = res ? res.results : [];
+    const head = `<div class="rhead"><b>${esc(ev.name)}</b><code>on ${esc(ev.graph)}</code><code>score ${esc(ev.score || "?")}</code><code>${esc(ev.cases || "no cases")}${ev.repeat > 1 ? ` × ${ev.repeat}` : ""}</code>
+      <span class="spacer"></span>
+      <label><input type="checkbox" data-ef="fake" data-e="${esc(ev.name)}"${st.fake === false ? "" : " checked"}> Fake models</label>
+      <label>models <input type="text" data-ef="models" data-e="${esc(ev.name)}" placeholder="lite,flash" value="${esc(st.models || "")}"></label>
+      <label>jobs <input type="number" min="1" max="64" data-ef="jobs" data-e="${esc(ev.name)}" value="${esc(st.jobs || 4)}"></label>
+      <button data-ea="regrade" data-e="${esc(ev.name)}" title="Grade the last answers again with the score as it is now, without running the cases"${st.busy ? " disabled" : ""}>Regrade</button>
+      <button class="primary" data-ea="run" data-e="${esc(ev.name)}"${st.busy ? " disabled" : ""}>${st.busy ? "Running…" : "▶ Run eval"}</button></div>`;
+    const err = st.error ? `<pre class="err" style="margin:0 12px 8px;white-space:pre-wrap">${esc(st.error)}</pre>` : "";
+    const body = results.map((m, mi) => {
+      const usd = m.cost_usd > 0 ? ` · ${m.cost_usd.toFixed(4)} USD` : "";
+      const judge = m.judge ? ` · judge: ${m.judge.model_calls} call(s), ${m.judge.input_tokens + m.judge.output_tokens} tokens` : "";
+      return `${m.model ? `<div class="model">model ${esc(m.model)}</div>` : ""}
+        <div class="sum"><b>${m.score.toFixed(2)}</b> · ${m.passed}/${m.runs} passed · ${m.model_calls} model call(s) · ${m.input_tokens + m.output_tokens} tokens${usd} · ${(m.elapsed || m.seconds || 0).toFixed(1)} s${judge}${res.regraded ? " · graded again, without running" : ""}</div>
+        <table><tr><th>case</th><th>grade</th><th>answer</th>${ev.score && m.cases.some((c) => c.expected != null) ? "<th>expected</th>" : ""}<th></th></tr>${m.cases.map((c, ci) => `
+          <tr class="${c.grade === 1 ? "good" : "bad"}"><td>${esc(c.case)}</td><td class="g">${c.grade == null ? "—" : c.grade.toFixed(2)}</td>
+          <td class="ans" title="${esc(c.error || JSON.stringify(c.answer))}">${esc(c.error ? "failed: " + c.error : JSON.stringify(c.answer))}</td>${m.cases.some((x) => x.expected != null) ? `<td class="ans">${esc(c.expected == null ? "" : JSON.stringify(c.expected))}</td>` : ""}
+          <td>${c.run ? `<button data-ea="open" data-e="${esc(ev.name)}" data-run="${esc(c.run)}" data-g="${esc(ev.graph)}">Run</button>` : ""}${c.judge_run ? ` <button data-ea="open" data-e="${esc(ev.name)}" data-run="${esc(c.judge_run)}" data-g="${esc(ev.score)}">Judge</button>` : ""}</td></tr>`).join("")}</table>`;
+    }).join("");
+    return `<div class="ev">${head}${err}${body || (st.busy ? `<div class="none">Running the cases…</div>` : `<div class="none">Not run yet in this session.</div>`)}</div>`;
+  }).join("")}</div>`;
+  for (const i of el.querySelectorAll("[data-ef]")) i.onchange = () => {
+    const st = state.evals[i.dataset.e] = state.evals[i.dataset.e] || {};
+    st[i.dataset.ef] = i.type === "checkbox" ? i.checked : i.type === "number" ? +i.value : i.value;
+  };
+  for (const b of el.querySelectorAll("[data-ea]")) b.onclick = () => {
+    if (b.dataset.ea === "open") openPastRun(state.path, { id: b.dataset.run, graph: b.dataset.g });
+    else runEval(b.dataset.e, b.dataset.ea === "regrade");
+  };
+}
+async function runEval(name, regrade) {
+  if (!state.path) return;
+  if (state.dirty) await save();
+  const st = state.evals[name] = state.evals[name] || {};
+  const path = state.path;
+  st.busy = true; st.error = null; st.done = false; paintEvals();
+  const r = await post("/api/eval?path=" + enc(path), JSON.stringify({ eval: name, fake: st.fake !== false, models: st.models || "", jobs: st.jobs || 4, regrade }));
+  if (!r.ok) { st.busy = false; st.error = await r.text(); paintEvals(); return; }
+  st.key = (await r.json()).key;
+  for (;;) {
+    await new Promise((ok) => setTimeout(ok, 500));
+    const s = await fetch("/api/run?key=" + st.key);
+    if (!s.ok) { st.error = await s.text(); break; }
+    const v = await s.json();
+    if (v.status === "running") continue;
+    try { st.out = JSON.parse(v.output); } catch (_) { st.out = null; }
+    // A failed eval says why on stderr (cases that do not check, a program
+    // with errors); results too long for the page are in .calyx/evals/.
+    if (!st.out) st.error = (v.output || "").endsWith("…")
+      ? "The results are too long to show here: they are in .calyx/evals/" + name + "/ next to the file."
+      : (v.trace || v.output || "the eval failed").trim();
+    break;
+  }
+  st.busy = false; st.done = true;
+  if (path === state.path) { paintEvals(); loadRuns(); }
 }
 
 /* ---------- past runs ---------- */

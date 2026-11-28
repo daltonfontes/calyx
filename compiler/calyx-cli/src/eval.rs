@@ -860,6 +860,7 @@ pub fn eval(args: &[String]) -> ExitCode {
                     "case": cases[o.case].name,
                     "line": cases[o.case].line,
                     "args": cases[o.case].args,
+                    "expected": cases[o.case].expected,
                     "run": o.run,
                     "judge_run": o.judge_run,
                     "grade": o.grade,

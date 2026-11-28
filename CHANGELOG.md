@@ -7,6 +7,14 @@ the binary of that version, which the installers keep (see
 [docs/operacao.md](docs/operacao.md), section 4). Every release, with its
 binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releases).
 
+## 0.33.0 (2026-11-28)
+
+- Calyx Studio has an **Evals** tab: the file's evals, each run from the
+  page (fake or real models, models to compare, jobs, Regrade), with each
+  case's grade, answer and expected value, and a button that opens the
+  case's run (or its judge's) as any past run.
+- `calyx eval --json` also gives each case's `expected`.
+
 ## 0.32.0 (2026-11-28)
 
 - `calyx eval` runs cases at the same time: `--jobs N` (4 by default,
