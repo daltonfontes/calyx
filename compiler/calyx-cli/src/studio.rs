@@ -32,6 +32,10 @@
 //!   (`calyx resume`); `POST /api/deliver?path=P&id=ID&message=M` (the
 //!   message as JSON) gives a waiting `receive` its message
 //!   (`calyx deliver`).
+//! - `POST /api/eval?path=P` (`{"eval", "fake", "models", "jobs",
+//!   "regrade"}`): runs one of the file's evals (`calyx eval --json`); like
+//!   a run, `GET /api/run?key=K` says how it goes, and its output is the
+//!   results.
 //! - `POST /api/mcp/start?path=P` (`{"fake"}`): serves the file as an MCP
 //!   server (`calyx serve`, by stdio), as an agent would start it, and
 //!   gives its tools. `POST /api/mcp/call?key=K` (`{"name", "arguments",
@@ -603,6 +607,28 @@ fn handle(mut stream: TcpStream, ws: &Workspace) {
             }
             None => fail(&mut stream, 404, "no such server".into()),
         },
+        ("POST", "/api/eval") => {
+            let file = match resolve(ws, &rel, false) {
+                Ok(f) => f,
+                Err(e) => return fail(&mut stream, 400, e),
+            };
+            let Ok(req) = serde_json::from_slice::<Value>(&req.body) else {
+                return fail(
+                    &mut stream,
+                    400,
+                    "expected {eval, fake, models, jobs, regrade}".into(),
+                );
+            };
+            match start_eval(&file, &req) {
+                Ok(key) => respond(
+                    &mut stream,
+                    200,
+                    "application/json",
+                    &json!({"key": key}).to_string(),
+                ),
+                Err(e) => fail(&mut stream, 400, e),
+            }
+        }
         ("POST", "/api/stop") => {
             let run = param(query, "key")
                 .and_then(|k| k.parse::<usize>().ok())
@@ -821,6 +847,55 @@ fn start_run(file: &Path, req: &Value) -> Result<usize, String> {
             };
             args.extend([format!("--{name}"), v]);
         }
+    }
+    spawn(dir, None, &args)
+}
+
+/// Starts `calyx eval FILE --eval NAME --json` in the file's folder: its
+/// key; `GET /api/run?key=K` says how it goes, and its output is the JSON.
+fn start_eval(file: &Path, req: &Value) -> Result<usize, String> {
+    let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let name = req["eval"].as_str().unwrap_or_default();
+    let word = |w: &str| {
+        !w.is_empty()
+            && w.chars()
+                .all(|c| c.is_alphanumeric() || "_-.:/".contains(c))
+    };
+    if !word(name) {
+        return Err(format!("`{name}` is not an eval"));
+    }
+    let mut args: Vec<String> = vec![
+        "eval".into(),
+        file.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        "--eval".into(),
+        name.to_owned(),
+        "--json".into(),
+    ];
+    if req["regrade"].as_bool().unwrap_or(false) {
+        args.push("--regrade".into());
+    } else {
+        if req["fake"].as_bool().unwrap_or(true) {
+            args.push("--fake-models".into());
+        }
+        let models: Vec<&str> = req["models"]
+            .as_str()
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .collect();
+        if let Some(bad) = models.iter().find(|m| !word(m)) {
+            return Err(format!("`{bad}` is not a model"));
+        }
+        if !models.is_empty() {
+            args.extend(["--models".into(), models.join(",")]);
+        }
+    }
+    if let Some(n) = req["jobs"].as_u64() {
+        args.extend(["--jobs".into(), n.clamp(1, 64).to_string()]);
     }
     spawn(dir, None, &args)
 }
@@ -1330,6 +1405,23 @@ pub(crate) fn analyze(name: &str, text: &str) -> Value {
     // Names for completion, from the syntax alone, so they are there
     // while the code is being typed and does not check yet.
     let ty_text = |t: &calyx_syntax::ast::TypeExpr| src.slice(t.span).to_owned();
+    // The file's evals, for the Evals tab (from the syntax: listed even
+    // while the file has errors; `calyx eval` says what is wrong).
+    let evals: Vec<Value> = ast
+        .decls
+        .iter()
+        .filter_map(|d| match d {
+            Decl::Eval(e) => Some(json!({
+                "name": e.name.name,
+                "graph": e.graph.name,
+                "score": e.score.as_ref().map(|s| s.name.clone()),
+                "cases": e.cases.as_ref().map(|(c, _)| c.clone()),
+                "repeat": e.repeat.map_or(1, |(n, _)| n),
+                "line": src.line_col(e.span.start).line,
+            })),
+            _ => None,
+        })
+        .collect();
     let outline = json!({
         "decls": ast.decls.iter().map(|d| {
             let kind = match d {
@@ -1395,6 +1487,7 @@ pub(crate) fn analyze(name: &str, text: &str) -> Value {
         "messages": messages,
         "decls": decls,
         "outline": outline,
+        "evals": evals,
         "text": text,
         "ok": ok,
         "diagnostics": diagnostics,
