@@ -25,6 +25,7 @@ struct Flags {
     min: Option<f64>,
     json: bool,
     no_journal: bool,
+    regrade: bool,
 }
 
 fn parse(args: &[String]) -> Result<Flags, ExitCode> {
@@ -38,6 +39,7 @@ fn parse(args: &[String]) -> Result<Flags, ExitCode> {
         min: None,
         json: false,
         no_journal: false,
+        regrade: false,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -67,6 +69,7 @@ fn parse(args: &[String]) -> Result<Flags, ExitCode> {
             "--fake-models" => f.fake_models = true,
             "--json" => f.json = true,
             "--no-journal" => f.no_journal = true,
+            "--regrade" => f.regrade = true,
             a if a.starts_with("--") => return Err(usage_error(&format!("unknown option `{a}`"))),
             a if file.is_none() => file = Some(PathBuf::from(a)),
             a => {
@@ -75,6 +78,11 @@ fn parse(args: &[String]) -> Result<Flags, ExitCode> {
                 )));
             }
         }
+    }
+    if f.regrade && !f.models.is_empty() {
+        return Err(usage_error(
+            "--regrade grades the answers of the last eval again, with the models they came from: without --models",
+        ));
     }
     match file {
         Some(p) => {
@@ -216,6 +224,40 @@ fn models_of(ir: &Value, graph: &str) -> Vec<usize> {
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// Where each eval's results are kept: `.calyx/evals/<eval>/<id>.json`.
+const EVALS_DIR: &str = ".calyx/evals";
+
+fn save_record(eval: &str, record: &Value) -> Option<PathBuf> {
+    let dir = Path::new(EVALS_DIR).join(eval);
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("{}.json", runs::new_id()));
+    let text = serde_json::to_string_pretty(record).ok()?;
+    std::fs::write(&path, text).ok()?;
+    Some(path)
+}
+
+/// The last results of an eval, and where they are.
+fn last_record(eval: &str) -> Option<(PathBuf, Value)> {
+    let dir = Path::new(EVALS_DIR).join(eval);
+    // The newest: by when it was written (two in one second have ids in
+    // no order), then by name.
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&dir)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .map(|p| {
+            let t = std::fs::metadata(&p)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (t, p)
+        })
+        .collect();
+    files.sort();
+    let (_, path) = files.pop()?;
+    let v = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+    Some((path, v))
 }
 
 /// A grade from what the score gave: `true` is 1, a number is cut to 0..1.
@@ -365,6 +407,39 @@ pub fn eval(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
         let scorer_ir = scored.ir.to_json();
+        // `--regrade`: the answers of the last results, graded again.
+        let previous = if flags.regrade {
+            match last_record(&ev.name) {
+                Some(p) => Some(p),
+                None => {
+                    eprintln!(
+                        "{}: eval `{}` has no results to grade again (in {EVALS_DIR}/{}/): run `{} eval` without --regrade (and without --no-journal) first",
+                        command(),
+                        ev.name,
+                        ev.name,
+                        command()
+                    );
+                    return ExitCode::from(2);
+                }
+            }
+        } else {
+            None
+        };
+        let labels: Vec<(String, Option<String>)> = match &previous {
+            Some((_, p)) => p["results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|r| (r["model"].as_str().unwrap_or_default().to_owned(), None))
+                .collect(),
+            None => choices.clone(),
+        };
+        if let (Some((path, _)), false) = (&previous, flags.json) {
+            println!(
+                "grading again the answers in {} (no model call for the answers)",
+                path.display()
+            );
+        }
         if !flags.json {
             println!(
                 "eval {} on {}: {} case(s){}, score {}",
@@ -380,7 +455,7 @@ pub fn eval(args: &[String]) -> ExitCode {
             );
         }
         let mut per_model = Vec::new();
-        for (label, id) in &choices {
+        for (ri, (label, id)) in labels.iter().enumerate() {
             let ir_json = &ir_text;
             let models = id
                 .as_deref()
@@ -389,8 +464,101 @@ pub fn eval(args: &[String]) -> ExitCode {
             if !flags.json && !label.is_empty() {
                 println!("\nmodel {label}");
             }
+            // Grades `answer` to `case` with the eval's score.
+            let grade = |case: &Case, answer: &Value, o: &mut Outcome| {
+                let graded = if ev.judge {
+                    // The judge asks a model: a run with its journal, like
+                    // the case's.
+                    let names = &judge_params;
+                    let mut jargs = serde_json::Map::new();
+                    if ev.expected.is_some() {
+                        jargs.insert(names[0].clone(), case.expected.clone());
+                    }
+                    jargs.insert(names.last().cloned().unwrap_or_default(), answer.clone());
+                    o.judge_run = (!flags.no_journal).then(runs::reserve_id);
+                    let jopts = calyx_runtime::RunOptions {
+                        config: config.clone(),
+                        fake_models: flags.fake_models,
+                        journal: o.judge_run.as_deref().map(runs::dir),
+                        program: Some(program_path.clone()),
+                        models: models.clone(),
+                        ..Default::default()
+                    };
+                    let (r, st) = calyx_runtime::run_with_stats(
+                        ir_json,
+                        &ev.score,
+                        &Value::Object(jargs),
+                        jopts,
+                    );
+                    o.judge_stats = st;
+                    grade_of(r)
+                } else {
+                    let mut sargs = serde_json::Map::new();
+                    if ev.expected.is_some() {
+                        sargs.insert("expected".into(), case.expected.clone());
+                    }
+                    sargs.insert("answer".into(), answer.clone());
+                    let sopts = calyx_runtime::RunOptions {
+                        config: calyx_runtime::Config::builtin(),
+                        ..Default::default()
+                    };
+                    grade_of(calyx_runtime::run(
+                        &scorer_ir,
+                        SCORER,
+                        &Value::Object(sargs),
+                        sopts,
+                    ))
+                };
+                match graded {
+                    Ok(g) => o.grade = Some(g),
+                    Err(e) => o.error = Some(e),
+                }
+                o.answer = Some(answer.clone());
+            };
             let mut outcomes = Vec::new();
-            for (ci, case) in cases.iter().enumerate() {
+            let mut gone = 0;
+            if let Some((_, p)) = &previous {
+                // The same case: the same name and the same arguments.
+                for c in p["results"][ri]["cases"].as_array().into_iter().flatten() {
+                    let Some(ci) = cases.iter().position(|k| {
+                        k.args == c["args"] && k.name == c["case"].as_str().unwrap_or_default()
+                    }) else {
+                        gone += 1;
+                        continue;
+                    };
+                    let mut o = Outcome {
+                        case: ci,
+                        run: c["run"].as_str().map(str::to_owned),
+                        judge_run: None,
+                        grade: None,
+                        answer: None,
+                        error: None,
+                        stats: Value::Null,
+                        judge_stats: Value::Null,
+                    };
+                    match c.get("answer").filter(|a| !a.is_null()) {
+                        Some(answer) => grade(&cases[ci], answer, &mut o),
+                        None => o.error = c["error"].as_str().map(str::to_owned),
+                    }
+                    outcomes.push(o);
+                }
+                if gone > 0 && !flags.json {
+                    println!(
+                        "  {gone} answer(s) of cases no longer in {} left out",
+                        ev.cases
+                    );
+                }
+                if outcomes.is_empty() {
+                    eprintln!(
+                        "{}: eval `{}`: none of the last answers is of a case in {}",
+                        command(),
+                        ev.name,
+                        ev.cases
+                    );
+                    return ExitCode::from(2);
+                }
+            }
+            for (ci, case) in cases.iter().enumerate().filter(|_| previous.is_none()) {
                 for _ in 0..ev.repeat {
                     let run = (!flags.no_journal).then(runs::reserve_id);
                     let opts = calyx_runtime::RunOptions {
@@ -417,59 +585,7 @@ pub fn eval(args: &[String]) -> ExitCode {
                     };
                     match result {
                         Err(e) => o.error = Some(e),
-                        Ok(answer) => {
-                            let graded = if ev.judge {
-                                // The judge asks a model: a run with its
-                                // journal, like the case's.
-                                let names = &judge_params;
-                                let mut jargs = serde_json::Map::new();
-                                if ev.expected.is_some() {
-                                    jargs.insert(names[0].clone(), case.expected.clone());
-                                }
-                                jargs.insert(
-                                    names.last().cloned().unwrap_or_default(),
-                                    answer.clone(),
-                                );
-                                o.judge_run = (!flags.no_journal).then(runs::reserve_id);
-                                let jopts = calyx_runtime::RunOptions {
-                                    config: config.clone(),
-                                    fake_models: flags.fake_models,
-                                    journal: o.judge_run.as_deref().map(runs::dir),
-                                    program: Some(program_path.clone()),
-                                    models: models.clone(),
-                                    ..Default::default()
-                                };
-                                let (r, st) = calyx_runtime::run_with_stats(
-                                    ir_json,
-                                    &ev.score,
-                                    &Value::Object(jargs),
-                                    jopts,
-                                );
-                                o.judge_stats = st;
-                                grade_of(r)
-                            } else {
-                                let mut sargs = serde_json::Map::new();
-                                if ev.expected.is_some() {
-                                    sargs.insert("expected".into(), case.expected.clone());
-                                }
-                                sargs.insert("answer".into(), answer.clone());
-                                let sopts = calyx_runtime::RunOptions {
-                                    config: calyx_runtime::Config::builtin(),
-                                    ..Default::default()
-                                };
-                                grade_of(calyx_runtime::run(
-                                    &scorer_ir,
-                                    SCORER,
-                                    &Value::Object(sargs),
-                                    sopts,
-                                ))
-                            };
-                            match graded {
-                                Ok(g) => o.grade = Some(g),
-                                Err(e) => o.error = Some(e),
-                            }
-                            o.answer = Some(answer);
-                        }
+                        Ok(answer) => grade(case, &answer, &mut o),
                     }
                     outcomes.push(o);
                 }
@@ -565,6 +681,7 @@ pub fn eval(args: &[String]) -> ExitCode {
                 "cases": outcomes.iter().map(|o| json!({
                     "case": cases[o.case].name,
                     "line": cases[o.case].line,
+                    "args": cases[o.case].args,
                     "run": o.run,
                     "judge_run": o.judge_run,
                     "grade": o.grade,
@@ -591,13 +708,24 @@ pub fn eval(args: &[String]) -> ExitCode {
                 );
             }
         }
-        all.push(json!({
+        let record = json!({
             "eval": ev.name,
             "graph": ev.graph,
+            "score": ev.score,
             "cases": cases.len(),
             "repeat": ev.repeat,
+            "regraded": previous.as_ref().map(|(p, _)| p.display().to_string()),
             "results": per_model,
-        }));
+        });
+        // Kept, to grade again with `--regrade` (not without a journal:
+        // nothing of the run is kept then).
+        if !flags.no_journal
+            && let Some(path) = save_record(&ev.name, &record)
+            && !flags.json
+        {
+            println!("  results in {}", path.display());
+        }
+        all.push(record);
     }
     if flags.json {
         println!(

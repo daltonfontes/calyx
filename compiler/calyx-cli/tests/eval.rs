@@ -282,3 +282,54 @@ fn models_leaves_the_judges_model_as_it_is() {
         "the judge kept its model: {err}"
     );
 }
+
+#[test]
+fn regrade_grades_the_last_answers_again_without_running_them() {
+    let d = Dir::new("regrade");
+    let first = json(&d.calyx(&["eval", "p.clyx", "--eval", "parity", "--json"]));
+    let runs_before = std::fs::read_dir(d.0.join(".calyx/runs")).unwrap().count();
+    assert_eq!(first[0]["results"][0]["passed"], 2);
+    // A new score: every answer passes. The cases are the same, but for
+    // one that is no longer in the file.
+    std::fs::write(
+        d.0.join("p.clyx"),
+        PROGRAM.replace("return answer == expected", "return true"),
+    )
+    .unwrap();
+    std::fs::write(
+        d.0.join("cases.jsonl"),
+        CASES.replace("{\"args\": {\"n\": 3}, \"expected\": \"Odd\"}\n", ""),
+    )
+    .unwrap();
+    let o = d.calyx(&["eval", "p.clyx", "--eval", "parity", "--regrade"]);
+    let out = text(&o.stdout);
+    assert!(o.status.success(), "{out}{}", text(&o.stderr));
+    assert!(out.contains("grading again the answers in"), "{out}");
+    assert!(
+        out.contains("1 answer(s) of cases no longer in cases.jsonl left out"),
+        "{out}"
+    );
+    assert!(
+        out.contains("score 1.00 (2/2 passed), 0 model call(s)"),
+        "{out}"
+    );
+    // Nothing ran again.
+    assert_eq!(
+        std::fs::read_dir(d.0.join(".calyx/runs")).unwrap().count(),
+        runs_before
+    );
+    // The regraded results are the last ones: a second regrade reads them.
+    let again = json(&d.calyx(&["eval", "p.clyx", "--eval", "parity", "--regrade", "--json"]));
+    assert!(again[0]["regraded"].is_string());
+    assert_eq!(again[0]["results"][0]["passed"], 2);
+}
+
+#[test]
+fn regrade_needs_results_and_no_models() {
+    let d = Dir::new("regrade-none");
+    let o = d.calyx(&["eval", "p.clyx", "--eval", "parity", "--regrade"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(text(&o.stderr).contains("has no results to grade again"));
+    let o = d.calyx(&["eval", "p.clyx", "--regrade", "--models", "fake-a"]);
+    assert_eq!(o.status.code(), Some(2));
+}

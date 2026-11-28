@@ -343,8 +343,11 @@ pub fn fork(src: &Path, key: &str, resume: Option<&Path>) -> Result<PathBuf, Str
     let mut forks = src.as_os_str().to_owned();
     forks.push(".forks");
     let dest = PathBuf::from(forks).join(key);
+    // A copy without its first snapshot was cut short while it was made (the
+    // process died copying): no call used it, so it is made again.
+    let made = dest.is_dir() && store(&dest).join("base").is_file();
     match resume {
-        Some(journal_dir) if dest.is_dir() => recover(&dest, &journaled(journal_dir))?,
+        Some(journal_dir) if made => recover(&dest, &journaled(journal_dir))?,
         _ => {
             let lock = lock_for(&src.display().to_string());
             let _read = lock.read().unwrap_or_else(|e| e.into_inner());
@@ -395,6 +398,28 @@ mod tests {
         let d = std::env::temp_dir().join(format!("calyx-sandbox-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn a_fork_cut_short_while_copied_is_copied_again_on_resume() {
+        let src = tmp("fork-src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("a.txt"), "um").unwrap();
+        let journal = tmp("fork-journal");
+        fs::create_dir_all(&journal).unwrap();
+        // The process died after copying part of it, before its first
+        // snapshot.
+        let mut forks = src.as_os_str().to_owned();
+        forks.push(".forks");
+        let dest = PathBuf::from(forks).join("k");
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(dest.join("half"), "x").unwrap();
+        let got = fork(&src, "k", Some(&journal)).unwrap();
+        assert_eq!(fs::read_to_string(got.join("a.txt")).unwrap(), "um");
+        assert!(!got.join("half").exists());
+        assert!(store(&dest).join("base").is_file());
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(&journal);
     }
 
     #[test]

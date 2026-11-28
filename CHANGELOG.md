@@ -7,6 +7,20 @@ the binary of that version, which the installers keep (see
 [docs/operacao.md](docs/operacao.md), section 4). Every release, with its
 binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releases).
 
+## 0.31.0 (2026-11-28)
+
+- `calyx eval --regrade`: grades the answers of an eval's last results
+  again, with the score as it is now, without running the cases: change
+  the `def` (or the judge) and see what it does, without paying for the
+  agent's calls again. Each eval's results are kept in
+  `.calyx/evals/<eval>/<id>.json` (not with `--no-journal`), with every
+  case's arguments; a case is the same when its name and arguments are,
+  and the answers of cases no longer in the file are left out. A judge is
+  asked again.
+- Fix: a run that died while a `fork` was being copied (before the copy's
+  first snapshot) could not be resumed ("cannot read the first snapshot").
+  Such a copy was never used by a call: the resumed run makes it again.
+
 ## 0.30.0 (2026-11-28)
 
 - An eval's `score` can be a graph: a judge, which asks a model. It takes
