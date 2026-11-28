@@ -71,6 +71,9 @@ pub struct RunOptions {
     /// With `done`: the answer of the uncertain call, when its tool has one
     /// (`--uncertain done=<answer>`).
     pub uncertain_value: Option<serde_json::Value>,
+    /// Model ids to ask in place of the program's, `(program's, asked)`:
+    /// `calyx eval --models`. The program, and its hash, do not change.
+    pub models: Vec<(String, String)>,
 }
 
 /// The user's home directory: `HOME`, or `USERPROFILE` on Windows.
@@ -161,6 +164,7 @@ fn run_inner(
     telemetry::configure(&opts.config.telemetry);
     isolate::set_sandboxes(sandboxes.iter().map(|(_, p)| p.clone()).collect());
     io::configure(opts.config, opts.fake_models);
+    io::replace_models(opts.models);
     io::declare(annotations::declared(ir_json));
     let c = |s: &str| CString::new(s).map_err(|_| "text contains NUL".to_owned());
     let (ir, g, a, o) = (

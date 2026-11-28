@@ -539,6 +539,7 @@ fn start(origin: Origin, flags: RunFlags) -> ExitCode {
         budget_usd: flags.budget_usd,
         uncertain: None,
         uncertain_value: None,
+        models: Vec::new(),
     };
     if let Some(id) = &id {
         eprintln!("{}: run {id}", command());
@@ -776,6 +777,7 @@ fn rerun(args: &[String], mode: Mode) -> ExitCode {
         budget_usd,
         uncertain,
         uncertain_value,
+        models: Vec::new(),
     };
     execute(&program, &header.graph, header.args, opts, Some(&id))
 }

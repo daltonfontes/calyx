@@ -2,7 +2,7 @@
 
 *Em português: [README.pt.md](README.pt.md).*
 
-> **Public beta (v0.29).** Calyx works end to end and is tested on Linux, macOS
+> **Public beta (v0.30).** Calyx works end to end and is tested on Linux, macOS
 > and Windows, but it is young: expect bugs and breaking changes before 1.0.
 > Read the [limitations](#limitations) before trusting it with real money or
 > untrusted code, and [report what breaks](https://github.com/daltonfontes/calyx/issues).
@@ -196,7 +196,8 @@ calyx run refund.clyx --request R1 --order A100 --message "chegou quebrado"
 ## Calyx EVALUATES agents
 
 An `eval` runs a graph on a file of cases and grades each answer with a
-`def`. The compiler checks the eval, and `calyx eval` checks every case
+`def`, or with a judge: a graph that asks another model (its model stays
+the same under `--models`). The compiler checks the eval, and `calyx eval` checks every case
 against the graph's parameters before making any call. Each case is a run
 with its journal, so a failing case names the run to replay or open in
 Calyx Studio. `--models` compares models side by side (score, calls,
@@ -432,7 +433,7 @@ for code agents to per-user memory, debates and model routers, in
 # Limitations
 
 ```
-- Calyx is a public beta (v0.29). Expect bugs and breaking changes before 1.0.
+- Calyx is a public beta (v0.30). Expect bugs and breaking changes before 1.0.
 - The spec, docs and examples are mostly in Portuguese; the paper is in English.
 - The guarantees rest on stated hypotheses: the service honours the idempotency
   key, and `verify` reads fresh state. Calyx cannot check a service that ignores

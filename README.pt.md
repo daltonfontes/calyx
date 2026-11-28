@@ -2,7 +2,7 @@
 
 *In English: [README.md](README.md).*
 
-> **Beta pública (v0.29).** A Calyx funciona de ponta a ponta e é testada em
+> **Beta pública (v0.30).** A Calyx funciona de ponta a ponta e é testada em
 > Linux, macOS e Windows, mas é jovem: espere bugs e mudanças incompatíveis
 > antes da 1.0. Leia as [limitações](#limitações) antes de confiar nela com
 > dinheiro de verdade ou código desconhecido, e [relate o que quebrar](https://github.com/daltonfontes/calyx/issues).
@@ -161,7 +161,8 @@ devolve a resposta dela, ou a retoma se ela morreu, e nunca roda duas vezes.
 ## A Calyx AVALIA agentes
 
 Um `eval` roda um grafo sobre um arquivo de casos e dá a nota de cada
-resposta com um `def`. O compilador confere o eval, e o `calyx eval`
+resposta com um `def`, ou com um juiz: um grafo que pergunta a outro modelo (o modelo
+dele fica o mesmo com `--models`). O compilador confere o eval, e o `calyx eval`
 confere cada caso contra os parâmetros do grafo antes de fazer qualquer
 chamada. Cada caso é uma execução com diário: um caso que falha diz qual
 execução rever no `replay` ou no Calyx Studio. `--models` compara modelos
@@ -398,7 +399,7 @@ modelos, em [`examples/`](examples).
 # Limitações
 
 ```
-- A Calyx é uma beta pública (v0.29). Espere bugs e mudanças incompatíveis antes da 1.0.
+- A Calyx é uma beta pública (v0.30). Espere bugs e mudanças incompatíveis antes da 1.0.
 - As mensagens do compilador e os nomes da linguagem são em inglês.
 - As garantias dependem de hipóteses declaradas: o serviço respeita a chave
   de idempotência, e o `verify` lê o estado atual. A Calyx não tem como

@@ -43,6 +43,12 @@ pub fn check_program(program: &Program, diags: &mut Vec<Diagnostic>) -> ir::Prog
     for g in order {
         graphs.push(cx.check_graph(g));
     }
+    // After the graphs: a judge's effect is known.
+    for d in &program.decls {
+        if let Decl::Eval(e) = d {
+            cx.check_eval(e);
+        }
+    }
     // Keep the IR in source order.
     let position: HashMap<&str, usize> = program
         .decls
@@ -415,11 +421,6 @@ impl<'p> Cx<'_, 'p> {
             }
         }
         self.no_recursive_defs(program);
-        for d in &program.decls {
-            if let Decl::Eval(e) = d {
-                self.check_eval(e);
-            }
-        }
         for d in &program.decls {
             if let Decl::Entity(e) = d {
                 self.check_entity(e);
@@ -4438,14 +4439,49 @@ impl<'p> Cx<'_, 'p> {
             );
             return;
         };
-        let Some(sig) = self.defs.get(score.name.as_str()) else {
+        // A `def` grades by itself; a graph is a judge, and may ask a model.
+        let (sig, judge) = if let Some(sig) = self.defs.get(score.name.as_str()) {
+            (
+                DefSig {
+                    params: sig.params.clone(),
+                    ret: sig.ret.clone(),
+                },
+                false,
+            )
+        } else if let Some((_, sig)) = self.graphs.get(score.name.as_str()) {
+            (
+                DefSig {
+                    params: sig.params.clone(),
+                    ret: sig.ret.clone(),
+                },
+                true,
+            )
+        } else {
             self.push(
-                err("E0732", "an eval's score is a `def`", score.span)
-                    .expected("`def check(expected: E, answer: T) -> Bool`: pure, so a run graded again gets the same grade")
+                err("E0732", "an eval's score is a `def` or a graph", score.span)
+                    .expected("`def check(expected: E, answer: T) -> Bool`, or a graph that asks a model (a judge)")
                     .observed(format!("`{}`", score.name)),
             );
             return;
         };
+        if judge && score.name == e.graph.name {
+            self.push(
+                err("E0732", "an eval's graph cannot grade itself", score.span)
+                    .expected("a `def`, or another graph as the judge"),
+            );
+            return;
+        }
+        if judge
+            && let Some(effect) = self.graph_effects.get(&score.name)
+            && *effect > Effect::Read
+        {
+            self.push(
+                err("E0734", "a judge only reads", score.span)
+                    .expected("a graph that asks models and reads, without writes: grading a case changes nothing")
+                    .observed(format!("`{}` has effect `{effect}`", score.name)),
+            );
+            return;
+        }
         let grade = matches!(sig.ret, Ty::Bool | Ty::Float | Ty::Error) || is_number(&sig.ret);
         if !matches!(sig.params.len(), 1 | 2) || !grade {
             let observed = format!(
@@ -4456,7 +4492,7 @@ impl<'p> Cx<'_, 'p> {
             );
             self.push(
                 err("E0732", "an eval's score takes the answer and grades it", score.span)
-                    .expected("`def check(answer: T) -> Bool` or `def check(expected: E, answer: T) -> Bool` (or a `Float` from 0 to 1)")
+                    .expected("`(answer: T) -> Bool` or `(expected: E, answer: T) -> Bool` (or a `Float` from 0 to 1), as a `def` or a judge graph")
                     .observed(observed),
             );
             return;
@@ -4491,6 +4527,7 @@ impl<'p> Cx<'_, 'p> {
             expected: (sig.params.len() == 2).then(|| sig.params[0].1.to_string()),
             answer: ty.to_string(),
             grade: sig.ret.to_string(),
+            judge,
             case_schema: String::new(),
         });
     }

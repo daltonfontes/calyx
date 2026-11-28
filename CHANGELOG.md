@@ -7,6 +7,20 @@ the binary of that version, which the installers keep (see
 [docs/operacao.md](docs/operacao.md), section 4). Every release, with its
 binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releases).
 
+## 0.30.0 (2026-11-28)
+
+- An eval's `score` can be a graph: a judge, which asks a model. It takes
+  `(answer)` or `(expected, answer)` and gives `Bool` or a number, like a
+  `def`. Each grade is a run with its journal (`judge_run` in `--json`),
+  and the judge's calls, tokens and cost are counted apart from the
+  agent's. A judge only reads (`E0734`), and a graph does not grade itself.
+- `--models` leaves the judge's models as they are: the answers change,
+  the grader does not.
+- Fix: `calyx eval --models` no longer changes the program to change its
+  models; the ids are replaced when each call is made. In 0.29.0 the
+  runs of an eval with `--models`, or whose prompts have a type, could
+  not be replayed (`differs from the one in the journal`).
+
 ## 0.29.0 (2026-11-28)
 
 - Agent evals. An `eval name on graph:` declaration names a file of cases

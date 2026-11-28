@@ -316,14 +316,25 @@ O que o `calyx eval` roda: o grafo `triar` sobre cada caso do arquivo, e a nota 
 
 - **Casos:** um por linha, em JSON: `{"args": {...}, "expected": ...}`, com os argumentos do grafo e o valor que a nota recebe como `expected`. `"name"` é opcional (sem ele, o caso é chamado pela linha). Linhas vazias e linhas que começam com `#` são ignoradas. O caminho é relativo ao arquivo do programa. **Antes de qualquer chamada**, o `calyx eval` confere cada linha contra os tipos dos parâmetros do grafo e de `expected`, e diz a linha de cada problema (saída 2).
 - **Nota:** um `def`, `(answer: T)` ou `(expected: E, answer: T)`, que dá `Bool` (passou ou não) ou um número de 0 a 1 (uma nota parcial; fora disso, é cortado). Pura, então a mesma resposta tem sempre a mesma nota. `T` recebe o que o grafo devolve.
+- **Juiz:** a nota também pode ser um **grafo**, com os mesmos parâmetros e o mesmo retorno, que pergunta a um modelo (um juiz). Cada nota de um juiz é uma execução com diário, como a do caso (o relatório dá o id dela), e o custo dele é contado à parte do custo do agente. Um juiz só pergunta e lê: um grafo que escreve não pode ser juiz (`E0734`), e o grafo avaliado não dá nota a si mesmo (`E0732`). Para o juiz ver a pergunta, ponha-a em `expected` (um record com a pergunta e a resposta esperada).
+
+```
+graph julgar_resumo(expected: Category, answer: Triage) -> Float:
+    n = juiz(julgar(expected, answer.summary))
+    return n.nota
+
+eval resumos on triar:
+    cases "triagem.jsonl"
+    score julgar_resumo
+```
 - **`repeat n`:** cada caso roda `n` vezes (1 se omitido), para ver a variação do modelo.
-- **O compilador confere:** o grafo existe (`E0730`); `cases` e `score` estão lá (`E0731`); a nota é um `def` com um ou dois parâmetros que dá `Bool` ou um número (`E0732`); ela recebe o tipo que o grafo devolve (`E0733`); `repeat` é um inteiro a partir de 1 (`E0306`).
+- **O compilador confere:** o grafo existe (`E0730`); `cases` e `score` estão lá (`E0731`); a nota é um `def` ou um grafo com um ou dois parâmetros que dá `Bool` ou um número (`E0732`); ela recebe o tipo que o grafo devolve (`E0733`); `repeat` é um inteiro a partir de 1 (`E0306`).
 - **Fora do programa que roda:** um `eval` não entra na representação que o runtime recebe, nem no hash do programa. Mudar um eval, ou acrescentar um, não impede retomar as execuções que já existem.
 - **Cada caso é uma execução com diário** (a não ser com `--no-journal`): ela aparece no `calyx runs` e no Calyx Studio, e o relatório dá o id da primeira execução que falhou em cada caso, para rever com `calyx replay <id>`. A nota roda à parte, sem diário.
-- **Comparar modelos:** `--models lite,flash` roda todos os casos uma vez por modelo, com todo modelo do programa trocado por ele (um nome declarado com `model` vale pelo seu identificador; outro texto é o próprio identificador), e mostra uma tabela com nota, casos que passaram, chamadas, tokens, custo e tempo.
+- **Comparar modelos:** `--models lite,flash` roda todos os casos uma vez por modelo, com todo modelo do programa trocado por ele (um nome declarado com `model` vale pelo seu identificador; outro texto é o próprio identificador), e mostra uma tabela com nota, casos que passaram, chamadas, tokens, custo e tempo. Os modelos do juiz ficam como estão: muda quem responde, não quem dá a nota (um modelo que o agente e o juiz usam com o mesmo identificador também fica; declare um para o juiz). A troca é feita na hora da chamada, não no programa: o hash é o mesmo, e as execuções do eval seguem com `calyx replay`.
 - **No CI:** `--min 0.9` sai com 1 quando alguma nota fica abaixo de 0,9. `--json` dá o resultado inteiro (cada execução, a resposta, a nota e o erro).
 - Com `--fake-models`, as respostas são as do modelo falso: o eval confere a estrutura (os casos, os tipos, a nota), não a qualidade. Para isso, um modelo de verdade.
-- Os casos rodam um de cada vez. Um juiz feito por um modelo (uma nota que chama um LLM) ainda não existe: a nota é sempre pura.
+- Os casos rodam um de cada vez.
 
 ## 5. O corpo de um grafo
 

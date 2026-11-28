@@ -143,22 +143,89 @@ fn read_cases(path: &Path, schema: &Value) -> Result<Vec<Case>, Vec<String>> {
 struct Outcome {
     case: usize,
     run: Option<String>,
+    /// The judge's run, when the score is a graph.
+    judge_run: Option<String>,
     /// From 0 to 1; `None` when the run or the score failed.
     grade: Option<f64>,
     answer: Option<Value>,
     error: Option<String>,
     stats: Value,
+    /// What the judge cost: apart from what the agent cost.
+    judge_stats: Value,
 }
 
-/// The program with every model replaced by `id`.
-fn with_model(ir: &Value, id: &str) -> String {
-    let mut ir = ir.clone();
-    if let Some(models) = ir["models"].as_array_mut() {
-        for m in models {
-            m["id"] = Value::String(id.to_owned());
+/// What `--models` asks in place of the program's models: every model id,
+/// except the judge's (the answers change, the grader does not).
+fn replacing(program: &calyx_ir::Program, id: &str, keep: &[usize]) -> Vec<(String, String)> {
+    let kept: Vec<&str> = keep
+        .iter()
+        .filter_map(|&i| program.models.get(i).map(|m| m.id.as_str()))
+        .collect();
+    let mut out: Vec<(String, String)> = program
+        .models
+        .iter()
+        .filter(|m| !kept.contains(&m.id.as_str()))
+        .map(|m| (m.id.clone(), id.to_owned()))
+        .collect();
+    out.dedup();
+    out
+}
+
+/// The models a graph asks, directly, through routers or through the
+/// graphs it calls.
+fn models_of(ir: &Value, graph: &str) -> Vec<usize> {
+    fn walk(ir: &Value, v: &Value, seen: &mut Vec<usize>, out: &mut Vec<usize>) {
+        match v {
+            Value::Object(o) => {
+                let idx = |k: &str| o.get(k).and_then(Value::as_u64).map(|i| i as usize);
+                match o.get("k").and_then(Value::as_str) {
+                    Some("model" | "agent") => out.extend(idx("model")),
+                    Some("route") => {
+                        if let Some(r) = idx("router") {
+                            for m in ir["routers"][r]["models"].as_array().into_iter().flatten() {
+                                out.extend(m.as_u64().map(|i| i as usize));
+                            }
+                        }
+                    }
+                    Some("graph") => {
+                        if let Some(g) = idx("graph")
+                            && !seen.contains(&g)
+                        {
+                            seen.push(g);
+                            walk(ir, &ir["graphs"][g], seen, out);
+                        }
+                    }
+                    _ => {}
+                }
+                for x in o.values() {
+                    walk(ir, x, seen, out);
+                }
+            }
+            Value::Array(xs) => xs.iter().for_each(|x| walk(ir, x, seen, out)),
+            _ => {}
         }
     }
-    ir.to_string()
+    let mut out = Vec::new();
+    let Some((i, g)) = ir["graphs"]
+        .as_array()
+        .and_then(|gs| gs.iter().enumerate().find(|(_, g)| g["name"] == graph))
+    else {
+        return out;
+    };
+    walk(ir, g, &mut vec![i], &mut out);
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// A grade from what the score gave: `true` is 1, a number is cut to 0..1.
+fn grade_of(v: Result<Value, String>) -> Result<f64, String> {
+    match v {
+        Ok(Value::Bool(b)) => Ok(if b { 1.0 } else { 0.0 }),
+        Ok(Value::Number(n)) => Ok(n.as_f64().unwrap_or(0.0).clamp(0.0, 1.0)),
+        Ok(v) => Err(format!("the score gave {v}")),
+        Err(e) => Err(format!("the score failed: {e}")),
+    }
 }
 
 fn short(v: &Value) -> String {
@@ -214,7 +281,11 @@ pub fn eval(args: &[String]) -> ExitCode {
         Ok(c) => c,
         Err(code) => return code,
     };
-    let ir: Value = serde_json::from_str(&program.to_json()).unwrap_or_default();
+    // The IR's text as the compiler wrote it: parsed only to look into it,
+    // never written again (another order of keys would be another request
+    // for each call, and `replay` would refuse the run).
+    let ir_text = program.to_json();
+    let ir: Value = serde_json::from_str(&ir_text).unwrap_or_default();
     // `--models lite,flash`: a declared model's name stands for its id.
     let choices: Vec<(String, Option<String>)> = if flags.models.is_empty() {
         vec![(String::new(), None)]
@@ -257,7 +328,19 @@ pub fn eval(args: &[String]) -> ExitCode {
                 return ExitCode::from(2);
             }
         };
-        // The score, as a graph of its own next to the program.
+        // A `def` grades through a graph of its own next to the program; a
+        // judge is a graph already, with its own parameter names.
+        let judge_params: Vec<String> = program
+            .graphs
+            .iter()
+            .find(|g| ev.judge && g.name == ev.score)
+            .map(|g| g.params.iter().map(|(n, _)| n.clone()).collect())
+            .unwrap_or_default();
+        let judge_models = if ev.judge {
+            models_of(&ir, &ev.score)
+        } else {
+            Vec::new()
+        };
         let wrapper = match &ev.expected {
             Some(e) => format!(
                 "\n\ngraph {SCORER}(expected: {e}, answer: {}) -> {}:\n    return {}(expected, answer)\n",
@@ -268,7 +351,14 @@ pub fn eval(args: &[String]) -> ExitCode {
                 ev.answer, ev.grade, ev.score
             ),
         };
-        let scored = calyx_check::check(&name, &format!("{source}{wrapper}"));
+        let scored = calyx_check::check(
+            &name,
+            &if ev.judge {
+                source.clone()
+            } else {
+                format!("{source}{wrapper}")
+            },
+        );
         if scored.has_errors() {
             print!("{}", scored.render());
             eprintln!("{}: eval `{}`: cannot build its score", command(), ev.name);
@@ -291,10 +381,11 @@ pub fn eval(args: &[String]) -> ExitCode {
         }
         let mut per_model = Vec::new();
         for (label, id) in &choices {
-            let ir_json = match id {
-                Some(id) => with_model(&ir, id),
-                None => ir.to_string(),
-            };
+            let ir_json = &ir_text;
+            let models = id
+                .as_deref()
+                .map(|id| replacing(&program, id, &judge_models))
+                .unwrap_or_default();
             if !flags.json && !label.is_empty() {
                 println!("\nmodel {label}");
             }
@@ -309,42 +400,73 @@ pub fn eval(args: &[String]) -> ExitCode {
                         journal: run.as_deref().map(runs::dir),
                         mode: Mode::New,
                         program: Some(program_path.clone()),
+                        models: models.clone(),
                         ..Default::default()
                     };
                     let (result, stats) =
-                        calyx_runtime::run_with_stats(&ir_json, &ev.graph, &case.args, opts);
+                        calyx_runtime::run_with_stats(ir_json, &ev.graph, &case.args, opts);
                     let mut o = Outcome {
                         case: ci,
                         run,
+                        judge_run: None,
                         grade: None,
                         answer: None,
                         error: None,
                         stats,
+                        judge_stats: Value::Null,
                     };
                     match result {
                         Err(e) => o.error = Some(e),
                         Ok(answer) => {
-                            let mut sargs = serde_json::Map::new();
-                            if ev.expected.is_some() {
-                                sargs.insert("expected".into(), case.expected.clone());
-                            }
-                            sargs.insert("answer".into(), answer.clone());
-                            let sopts = calyx_runtime::RunOptions {
-                                config: calyx_runtime::Config::builtin(),
-                                ..Default::default()
-                            };
-                            match calyx_runtime::run(
-                                &scorer_ir,
-                                SCORER,
-                                &Value::Object(sargs),
-                                sopts,
-                            ) {
-                                Ok(Value::Bool(b)) => o.grade = Some(if b { 1.0 } else { 0.0 }),
-                                Ok(Value::Number(n)) => {
-                                    o.grade = Some(n.as_f64().unwrap_or(0.0).clamp(0.0, 1.0));
+                            let graded = if ev.judge {
+                                // The judge asks a model: a run with its
+                                // journal, like the case's.
+                                let names = &judge_params;
+                                let mut jargs = serde_json::Map::new();
+                                if ev.expected.is_some() {
+                                    jargs.insert(names[0].clone(), case.expected.clone());
                                 }
-                                Ok(v) => o.error = Some(format!("the score gave {v}")),
-                                Err(e) => o.error = Some(format!("the score failed: {e}")),
+                                jargs.insert(
+                                    names.last().cloned().unwrap_or_default(),
+                                    answer.clone(),
+                                );
+                                o.judge_run = (!flags.no_journal).then(runs::reserve_id);
+                                let jopts = calyx_runtime::RunOptions {
+                                    config: config.clone(),
+                                    fake_models: flags.fake_models,
+                                    journal: o.judge_run.as_deref().map(runs::dir),
+                                    program: Some(program_path.clone()),
+                                    models: models.clone(),
+                                    ..Default::default()
+                                };
+                                let (r, st) = calyx_runtime::run_with_stats(
+                                    ir_json,
+                                    &ev.score,
+                                    &Value::Object(jargs),
+                                    jopts,
+                                );
+                                o.judge_stats = st;
+                                grade_of(r)
+                            } else {
+                                let mut sargs = serde_json::Map::new();
+                                if ev.expected.is_some() {
+                                    sargs.insert("expected".into(), case.expected.clone());
+                                }
+                                sargs.insert("answer".into(), answer.clone());
+                                let sopts = calyx_runtime::RunOptions {
+                                    config: calyx_runtime::Config::builtin(),
+                                    ..Default::default()
+                                };
+                                grade_of(calyx_runtime::run(
+                                    &scorer_ir,
+                                    SCORER,
+                                    &Value::Object(sargs),
+                                    sopts,
+                                ))
+                            };
+                            match graded {
+                                Ok(g) => o.grade = Some(g),
+                                Err(e) => o.error = Some(e),
                             }
                             o.answer = Some(answer);
                         }
@@ -356,6 +478,7 @@ pub fn eval(args: &[String]) -> ExitCode {
             let mean = outcomes.iter().map(|o| o.grade.unwrap_or(0.0)).sum::<f64>() / runs_n;
             let passed = outcomes.iter().filter(|o| o.grade == Some(1.0)).count();
             let total = |k: &str| outcomes.iter().map(|o| num(&o.stats, k)).sum::<f64>();
+            let judged = |k: &str| outcomes.iter().map(|o| num(&o.judge_stats, k)).sum::<f64>();
             if flags.min.is_some_and(|m| mean < m) {
                 below = true;
             }
@@ -382,6 +505,9 @@ pub fn eval(args: &[String]) -> ExitCode {
                                 command()
                             );
                         }
+                        if let Some(r) = &bad.judge_run {
+                            println!("       judged in run {r}");
+                        }
                     }
                 }
                 let usd = total("cost_usd");
@@ -397,6 +523,21 @@ pub fn eval(args: &[String]) -> ExitCode {
                     },
                     total("seconds")
                 );
+                if ev.judge {
+                    let usd = judged("cost_usd");
+                    println!(
+                        "  judge {}: {} model call(s), {} tokens{}, {:.1} s",
+                        ev.score,
+                        judged("model_calls"),
+                        judged("input_tokens") + judged("output_tokens"),
+                        if usd > 0.0 {
+                            format!(", {usd:.4} USD")
+                        } else {
+                            String::new()
+                        },
+                        judged("seconds")
+                    );
+                }
             }
             per_model.push(json!({
                 "model": if label.is_empty() { Value::Null } else { json!(label) },
@@ -409,10 +550,23 @@ pub fn eval(args: &[String]) -> ExitCode {
                 "output_tokens": total("output_tokens"),
                 "cost_usd": total("cost_usd"),
                 "seconds": total("seconds"),
+                "judge": if ev.judge {
+                    json!({
+                        "graph": ev.score,
+                        "model_calls": judged("model_calls"),
+                        "input_tokens": judged("input_tokens"),
+                        "output_tokens": judged("output_tokens"),
+                        "cost_usd": judged("cost_usd"),
+                        "seconds": judged("seconds"),
+                    })
+                } else {
+                    Value::Null
+                },
                 "cases": outcomes.iter().map(|o| json!({
                     "case": cases[o.case].name,
                     "line": cases[o.case].line,
                     "run": o.run,
+                    "judge_run": o.judge_run,
                     "grade": o.grade,
                     "answer": o.answer,
                     "error": o.error,
