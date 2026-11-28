@@ -335,7 +335,7 @@ eval resumos on triar:
 - **Dar a nota de novo, sem rodar de novo:** o resultado de cada eval fica em `.calyx/evals/<eval>/<id>.json` (com as respostas, os argumentos de cada caso e o id de cada execução; não com `--no-journal`). `calyx eval arquivo.clyx --regrade` pega o último resultado de cada eval e dá a nota de novo a cada resposta com a nota de agora: muda o `def` (ou o juiz) e veja o efeito sem pagar as chamadas do agente outra vez. Um caso é o mesmo se tem o mesmo nome e os mesmos argumentos; as respostas de casos que saíram do arquivo ficam de fora (o relatório diz quantas). Um juiz é chamado de novo, pois é ele quem dá a nota. Sem `--models`: valem os modelos de onde as respostas vieram. O novo resultado também fica guardado, e é o último.
 - **No CI:** `--min 0.9` sai com 1 quando alguma nota fica abaixo de 0,9. `--json` dá o resultado inteiro (cada execução, a resposta, a nota e o erro).
 - Com `--fake-models`, as respostas são as do modelo falso: o eval confere a estrutura (os casos, os tipos, a nota), não a qualidade. Para isso, um modelo de verdade.
-- Os casos rodam um de cada vez.
+- **Em paralelo:** `--jobs N` roda N casos ao mesmo tempo (4 por padrão; `--jobs 1`, um de cada vez). Cada caso, e o juiz dele, roda num processo próprio do `calyx`; o relatório sai na ordem dos casos e diz o tempo das execuções somadas e o tempo de relógio. O limite de ritmo do provedor continua valendo: com muitos casos num plano gratuito, use menos jobs.
 
 ## 5. O corpo de um grafo
 

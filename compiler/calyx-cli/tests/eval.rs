@@ -333,3 +333,61 @@ fn regrade_needs_results_and_no_models() {
     let o = d.calyx(&["eval", "p.clyx", "--regrade", "--models", "fake-a"]);
     assert_eq!(o.status.code(), Some(2));
 }
+
+#[test]
+fn jobs_run_cases_at_the_same_time_and_keep_their_order() {
+    let d = Dir::new("jobs");
+    std::fs::write(
+        d.0.join("slow.clyx"),
+        r#"
+model m = "fake-slow-400"
+
+prompt echo(q: Text) -> Text:
+    """
+    {q}
+    """
+
+graph reply(q: Text) -> Text:
+    return m(echo(q))
+
+def says(expected: Text, answer: Text) -> Bool:
+    return expected in answer
+
+eval slow on reply:
+    cases "slow.jsonl"
+    score says
+"#,
+    )
+    .unwrap();
+    let lines: String = (0..6)
+        .map(|i| {
+            format!(
+                "{{\"name\": \"c{i}\", \"args\": {{\"q\": \"q{i}\"}}, \"expected\": \"q{i}\"}}\n"
+            )
+        })
+        .collect();
+    std::fs::write(d.0.join("slow.jsonl"), lines).unwrap();
+    let time = |jobs: &str| {
+        let t = std::time::Instant::now();
+        let out = json(&d.calyx(&[
+            "eval",
+            "slow.clyx",
+            "--jobs",
+            jobs,
+            "--json",
+            "--no-journal",
+        ]));
+        (t.elapsed(), out)
+    };
+    let (one, a) = time("1");
+    let (six, b) = time("6");
+    // Six cases of 0.4 s: 2.4 s one at a time, about 0.4 s all at once.
+    assert!(one.as_secs_f64() > 2.3, "{one:?}");
+    assert!(six.as_secs_f64() < 1.6, "{six:?}");
+    for out in [&a, &b] {
+        let cases = out[0]["results"][0]["cases"].as_array().unwrap();
+        let names: Vec<&str> = cases.iter().map(|c| c["case"].as_str().unwrap()).collect();
+        assert_eq!(names, ["c0", "c1", "c2", "c3", "c4", "c5"]);
+        assert_eq!(out[0]["results"][0]["passed"], 6);
+    }
+}

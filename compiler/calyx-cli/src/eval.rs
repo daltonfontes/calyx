@@ -26,6 +26,8 @@ struct Flags {
     json: bool,
     no_journal: bool,
     regrade: bool,
+    /// How many cases run at once, each in a process of its own.
+    jobs: usize,
 }
 
 fn parse(args: &[String]) -> Result<Flags, ExitCode> {
@@ -40,6 +42,7 @@ fn parse(args: &[String]) -> Result<Flags, ExitCode> {
         json: false,
         no_journal: false,
         regrade: false,
+        jobs: 4,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -70,6 +73,14 @@ fn parse(args: &[String]) -> Result<Flags, ExitCode> {
             "--json" => f.json = true,
             "--no-journal" => f.no_journal = true,
             "--regrade" => f.regrade = true,
+            "--jobs" => match it.next().and_then(|n| n.parse::<usize>().ok()) {
+                Some(n) if (1..=64).contains(&n) => f.jobs = n,
+                _ => {
+                    return Err(usage_error(
+                        "--jobs expects how many cases run at once, 1 to 64",
+                    ));
+                }
+            },
             a if a.starts_with("--") => return Err(usage_error(&format!("unknown option `{a}`"))),
             a if file.is_none() => file = Some(PathBuf::from(a)),
             a => {
@@ -258,6 +269,149 @@ fn last_record(eval: &str) -> Option<(PathBuf, Value)> {
     let (_, path) = files.pop()?;
     let v = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
     Some((path, v))
+}
+
+/// What a process of `calyx eval` runs: one case, and its judge.
+fn job(
+    flags: &Flags,
+    graph: &str,
+    args: &Value,
+    models: &[(String, String)],
+    judge: Option<Value>,
+) -> Value {
+    json!({
+        "file": flags.file,
+        "config": flags.config,
+        "fake_models": flags.fake_models,
+        "journal": !flags.no_journal,
+        "graph": graph,
+        "args": args,
+        "models": models,
+        "judge": judge,
+    })
+}
+
+/// Runs the jobs, `n` at a time, each in a process of its own (the
+/// runtime runs one program at a time in a process). The answers come in
+/// the jobs' order.
+fn run_jobs(jobs: &[Value], n: usize) -> Vec<Value> {
+    use std::io::Write;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("calyx"));
+    let next = AtomicUsize::new(0);
+    let out: Mutex<Vec<Value>> = Mutex::new(vec![Value::Null; jobs.len()]);
+    std::thread::scope(|scope| {
+        for _ in 0..n.min(jobs.len()).max(1) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(j) = jobs.get(i) else { break };
+                    let answer = std::process::Command::new(&exe)
+                        .arg(WORKER)
+                        .stdin(std::process::Stdio::piped())
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::piped())
+                        .spawn()
+                        .and_then(|mut child| {
+                            if let Some(mut stdin) = child.stdin.take() {
+                                let _ = stdin.write_all(j.to_string().as_bytes());
+                            }
+                            child.wait_with_output()
+                        });
+                    let v = match answer {
+                        Ok(o) => serde_json::from_slice::<Value>(&o.stdout).unwrap_or_else(|_| {
+                            let err = String::from_utf8_lossy(&o.stderr).trim().to_owned();
+                            json!({"error": format!("the case's process stopped: {err}")})
+                        }),
+                        Err(e) => json!({"error": format!("cannot start a case's process: {e}")}),
+                    };
+                    if let Ok(mut out) = out.lock() {
+                        out[i] = v;
+                    }
+                }
+            });
+        }
+    });
+    out.into_inner().unwrap_or_default()
+}
+
+/// The hidden command a case runs in: a job on stdin, its answer on stdout.
+pub const WORKER: &str = "__eval-case";
+
+pub fn worker() -> ExitCode {
+    let mut input = String::new();
+    let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
+    let reply = case_in_process(&input);
+    println!("{reply}");
+    ExitCode::SUCCESS
+}
+
+fn case_in_process(input: &str) -> Value {
+    let Ok(j) = serde_json::from_str::<Value>(input) else {
+        return json!({"error": "invalid job"});
+    };
+    let file = PathBuf::from(j["file"].as_str().unwrap_or_default());
+    let source = match read_source(&file) {
+        Ok(s) => s,
+        Err(e) => return json!({"error": format!("cannot read `{}`: {e}", file.display())}),
+    };
+    let report = calyx_check::check(&file.display().to_string(), &source);
+    if report.has_errors() {
+        return json!({"error": format!("the program does not check:\n{}", report.render())});
+    }
+    let ir = report.ir.to_json();
+    let origin = super::Origin::File(file.clone());
+    let config_path = j["config"].as_str().map(PathBuf::from);
+    let Ok(config) = load_config(&origin, config_path.as_deref()) else {
+        return json!({"error": "cannot load calyx.toml"});
+    };
+    let models: Vec<(String, String)> =
+        serde_json::from_value(j["models"].clone()).unwrap_or_default();
+    let journal = j["journal"].as_bool().unwrap_or(true);
+    let program = std::fs::canonicalize(&file).unwrap_or(file);
+    let one = |graph: &str, args: &Value| {
+        let run = journal.then(runs::reserve_id);
+        let opts = calyx_runtime::RunOptions {
+            config: config.clone(),
+            fake_models: j["fake_models"].as_bool().unwrap_or(false),
+            journal: run.as_deref().map(runs::dir),
+            mode: Mode::New,
+            program: Some(program.clone()),
+            models: models.clone(),
+            ..Default::default()
+        };
+        let (result, stats) = calyx_runtime::run_with_stats(&ir, graph, args, opts);
+        let mut v = json!({"run": run, "stats": stats});
+        match result {
+            Ok(a) => v["ok"] = a,
+            Err(e) => v["error"] = json!(e),
+        }
+        v
+    };
+    let mut reply = one(j["graph"].as_str().unwrap_or_default(), &j["args"]);
+    // The judge grades the answer in the same process, after it.
+    if let (Some(answer), Some(judge)) = (
+        reply.get("ok").cloned(),
+        j.get("judge").filter(|x| !x.is_null()),
+    ) {
+        let mut args = serde_json::Map::new();
+        if let Some(p) = judge["expected_param"].as_str() {
+            args.insert(p.to_owned(), judge["expected"].clone());
+        }
+        args.insert(
+            judge["answer_param"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            answer,
+        );
+        reply["judge"] = one(
+            judge["graph"].as_str().unwrap_or_default(),
+            &Value::Object(args),
+        );
+    }
+    reply
 }
 
 /// A grade from what the score gave: `true` is 1, a number is cut to 0..1.
@@ -517,6 +671,7 @@ pub fn eval(args: &[String]) -> ExitCode {
             };
             let mut outcomes = Vec::new();
             let mut gone = 0;
+            let started = std::time::Instant::now();
             if let Some((_, p)) = &previous {
                 // The same case: the same name and the same arguments.
                 for c in p["results"][ri]["cases"].as_array().into_iter().flatten() {
@@ -558,38 +713,60 @@ pub fn eval(args: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
             }
-            for (ci, case) in cases.iter().enumerate().filter(|_| previous.is_none()) {
-                for _ in 0..ev.repeat {
-                    let run = (!flags.no_journal).then(runs::reserve_id);
-                    let opts = calyx_runtime::RunOptions {
-                        config: config.clone(),
-                        fake_models: flags.fake_models,
-                        trace: false,
-                        journal: run.as_deref().map(runs::dir),
-                        mode: Mode::New,
-                        program: Some(program_path.clone()),
-                        models: models.clone(),
-                        ..Default::default()
-                    };
-                    let (result, stats) =
-                        calyx_runtime::run_with_stats(ir_json, &ev.graph, &case.args, opts);
+            if previous.is_none() {
+                // Every run of every case, `--jobs` at a time.
+                let mut which = Vec::new();
+                let mut jobs = Vec::new();
+                for (ci, case) in cases.iter().enumerate() {
+                    for _ in 0..ev.repeat {
+                        let judge = ev.judge.then(|| {
+                            json!({
+                                "graph": ev.score,
+                                "expected_param": ev.expected.as_ref().map(|_| judge_params[0].clone()),
+                                "expected": case.expected,
+                                "answer_param": judge_params.last(),
+                            })
+                        });
+                        which.push(ci);
+                        jobs.push(job(&flags, &ev.graph, &case.args, &models, judge));
+                    }
+                }
+                for (ci, r) in which.into_iter().zip(run_jobs(&jobs, flags.jobs)) {
                     let mut o = Outcome {
                         case: ci,
-                        run,
-                        judge_run: None,
+                        run: r["run"].as_str().map(str::to_owned),
+                        judge_run: r["judge"]["run"].as_str().map(str::to_owned),
                         grade: None,
                         answer: None,
                         error: None,
-                        stats,
-                        judge_stats: Value::Null,
+                        stats: r["stats"].clone(),
+                        judge_stats: r["judge"]["stats"].clone(),
                     };
-                    match result {
-                        Err(e) => o.error = Some(e),
-                        Ok(answer) => grade(case, &answer, &mut o),
+                    match (r.get("ok"), &r["judge"]) {
+                        (None, _) => {
+                            o.error =
+                                Some(r["error"].as_str().unwrap_or("unknown failure").to_owned());
+                        }
+                        (Some(answer), Value::Null) => grade(&cases[ci], answer, &mut o),
+                        (Some(answer), judged) => {
+                            o.answer = Some(answer.clone());
+                            let result = match judged.get("ok") {
+                                Some(v) => Ok(v.clone()),
+                                None => Err(judged["error"]
+                                    .as_str()
+                                    .unwrap_or("unknown failure")
+                                    .to_owned()),
+                            };
+                            match grade_of(result) {
+                                Ok(g) => o.grade = Some(g),
+                                Err(e) => o.error = Some(e),
+                            }
+                        }
                     }
                     outcomes.push(o);
                 }
             }
+            let elapsed = started.elapsed().as_secs_f64();
             let runs_n = outcomes.len() as f64;
             let mean = outcomes.iter().map(|o| o.grade.unwrap_or(0.0)).sum::<f64>() / runs_n;
             let passed = outcomes.iter().filter(|o| o.grade == Some(1.0)).count();
@@ -628,7 +805,7 @@ pub fn eval(args: &[String]) -> ExitCode {
                 }
                 let usd = total("cost_usd");
                 println!(
-                    "  score {mean:.2} ({passed}/{} passed), {} model call(s), {} tokens{}, {:.1} s",
+                    "  score {mean:.2} ({passed}/{} passed), {} model call(s), {} tokens{}, {:.1} s of runs in {elapsed:.1} s",
                     outcomes.len(),
                     total("model_calls"),
                     total("input_tokens") + total("output_tokens"),
@@ -666,6 +843,7 @@ pub fn eval(args: &[String]) -> ExitCode {
                 "output_tokens": total("output_tokens"),
                 "cost_usd": total("cost_usd"),
                 "seconds": total("seconds"),
+                "elapsed": elapsed,
                 "judge": if ev.judge {
                     json!({
                         "graph": ev.score,
