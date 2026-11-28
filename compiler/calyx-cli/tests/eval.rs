@@ -381,9 +381,14 @@ eval slow on reply:
     };
     let (one, a) = time("1");
     let (six, b) = time("6");
-    // Six cases of 0.4 s: 2.4 s one at a time, about 0.4 s all at once.
+    // Six cases of 0.4 s: at least 2.4 s one at a time, about 0.4 s all
+    // at once. Compared with each other, not with a clock, so a busy
+    // machine slowing both does not fail it.
     assert!(one.as_secs_f64() > 2.3, "{one:?}");
-    assert!(six.as_secs_f64() < 1.6, "{six:?}");
+    assert!(
+        six.as_secs_f64() < one.as_secs_f64() * 0.6,
+        "{six:?} against {one:?}"
+    );
     for out in [&a, &b] {
         let cases = out[0]["results"][0]["cases"].as_array().unwrap();
         let names: Vec<&str> = cases.iter().map(|c| c["case"].as_str().unwrap()).collect();

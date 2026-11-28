@@ -36,6 +36,11 @@
 //!   "regrade"}`): runs one of the file's evals (`calyx eval --json`); like
 //!   a run, `GET /api/run?key=K` says how it goes, and its output is the
 //!   results.
+//! - `POST /api/providers?path=P` (the text): the file's models, the provider of each
+//!   (its `calyx.toml`, or the built-in ones) and whether the variable its
+//!   key is read from is set. `POST /api/key?path=P` (`{"env", "value"}`)
+//!   keeps a key in this process's memory for the runs it starts (an empty
+//!   value forgets it); only a provider's `key_env`, and never sent back.
 //! - `POST /api/mcp/start?path=P` (`{"fake"}`): serves the file as an MCP
 //!   server (`calyx serve`, by stdio), as an agent would start it, and
 //!   gives its tools. `POST /api/mcp/call?key=K` (`{"name", "arguments",
@@ -100,6 +105,99 @@ struct Run {
 }
 
 static RUNS: Mutex<Vec<Arc<Run>>> = Mutex::new(Vec::new());
+
+/// API keys pasted in the page: in this process's memory only (never on
+/// disk, never sent back to the page), given to the runs it starts as
+/// environment variables. Only a provider's `key_env` is accepted.
+static KEYS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn with_keys(cmd: &mut std::process::Command) {
+    if let Ok(keys) = KEYS.lock() {
+        for (k, v) in keys.iter() {
+            cmd.env(k, v);
+        }
+    }
+}
+
+/// The models of a file and the key each needs: which provider serves its
+/// id (from `calyx.toml` next to it or above, or the built-in ones), the
+/// variable its key is read from, and whether that is set, in the
+/// environment the studio started in or in the page.
+fn providers(file: &Path, text: &str) -> Value {
+    let dir = file.parent().unwrap_or(Path::new("."));
+    let (config, error) = match calyx_runtime::Config::discover(dir) {
+        Ok(c) => (c, None),
+        Err(e) => (calyx_runtime::Config::builtin(), Some(e)),
+    };
+    let pasted: Vec<String> = KEYS
+        .lock()
+        .map(|k| k.iter().map(|(n, _)| n.clone()).collect())
+        .unwrap_or_default();
+    let (program, _) = calyx_syntax::parse(text);
+    let models: Vec<Value> = program
+        .decls
+        .iter()
+        .filter_map(|d| match d {
+            Decl::Model(m) => Some(m),
+            _ => None,
+        })
+        .map(|m| {
+            let id = &m.model_id;
+            if id.starts_with("fake") {
+                return json!({"name": m.name.name, "id": id, "fake": true});
+            }
+            match config.provider_for(id) {
+                None => json!({"name": m.name.name, "id": id, "provider": null}),
+                Some(p) => {
+                    let set = if pasted.contains(&p.key_env) {
+                        Some("studio")
+                    } else if std::env::var_os(&p.key_env).is_some_and(|v| !v.is_empty()) {
+                        Some("environment")
+                    } else {
+                        None
+                    };
+                    json!({
+                        "name": m.name.name,
+                        "id": id,
+                        "provider": p.name,
+                        "url": p.url,
+                        "key_env": p.key_env,
+                        "set": set,
+                    })
+                }
+            }
+        })
+        .collect();
+    json!({
+        "config": calyx_runtime::Config::find(dir).map(|p| p.display().to_string()),
+        "config_error": error,
+        "models": models,
+    })
+}
+
+/// `POST /api/key`: keeps (or, empty, forgets) the key of a provider the
+/// file's configuration has.
+fn set_key(file: &Path, req: &Value) -> Result<(), String> {
+    let name = req["env"].as_str().unwrap_or_default();
+    let value = req["value"].as_str().unwrap_or_default().trim();
+    let dir = file.parent().unwrap_or(Path::new("."));
+    let config =
+        calyx_runtime::Config::discover(dir).unwrap_or_else(|_| calyx_runtime::Config::builtin());
+    if !config.providers.iter().any(|p| p.key_env == name) {
+        return Err(format!(
+            "`{name}` is not the key of a provider of this program"
+        ));
+    }
+    if value.contains(['\n', '\r', '\0']) {
+        return Err("a key is one line".into());
+    }
+    let mut keys = KEYS.lock().map_err(|_| "studio: keys".to_owned())?;
+    keys.retain(|(n, _)| n != name);
+    if !value.is_empty() {
+        keys.push((name.to_owned(), value.to_owned()));
+    }
+    Ok(())
+}
 
 struct Workspace {
     /// The folder, canonical.
@@ -607,6 +705,32 @@ fn handle(mut stream: TcpStream, ws: &Workspace) {
             }
             None => fail(&mut stream, 404, "no such server".into()),
         },
+        ("POST", "/api/providers") => match resolve(ws, &rel, false) {
+            Ok(f) => {
+                // The text in the editor, saved or not.
+                let text = String::from_utf8_lossy(&req.body).into_owned();
+                respond(
+                    &mut stream,
+                    200,
+                    "application/json",
+                    &providers(&f, &text).to_string(),
+                )
+            }
+            Err(e) => fail(&mut stream, 400, e),
+        },
+        ("POST", "/api/key") => {
+            let file = match resolve(ws, &rel, false) {
+                Ok(f) => f,
+                Err(e) => return fail(&mut stream, 400, e),
+            };
+            let Ok(req) = serde_json::from_slice::<Value>(&req.body) else {
+                return fail(&mut stream, 400, "expected {env, value}".into());
+            };
+            match set_key(&file, &req) {
+                Ok(()) => respond(&mut stream, 200, "application/json", "{}"),
+                Err(e) => fail(&mut stream, 400, e),
+            }
+        }
         ("POST", "/api/eval") => {
             let file = match resolve(ws, &rel, false) {
                 Ok(f) => f,
@@ -737,6 +861,7 @@ fn start_mcp(file: &Path, fake: bool) -> Result<Value, String> {
         cmd.arg("--fake-models");
     }
     cmd.current_dir(dir);
+    with_keys(&mut cmd);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd
@@ -914,6 +1039,7 @@ fn spawn(dir: PathBuf, id: Option<String>, args: &[String]) -> Result<usize, Str
     let exe = std::env::current_exe().map_err(|e| format!("calyx: {e}"))?;
     let mut cmd = std::process::Command::new(exe);
     cmd.args(args).current_dir(&dir);
+    with_keys(&mut cmd);
     // Its own process group, so Stop also ends the tools it started.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);

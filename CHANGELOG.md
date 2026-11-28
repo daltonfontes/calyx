@@ -7,6 +7,17 @@ the binary of that version, which the installers keep (see
 [docs/operacao.md](docs/operacao.md), section 4). Every release, with its
 binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releases).
 
+## 0.35.0 (2026-11-28)
+
+- Calyx Studio has a **Providers** tab: each model of the file, the
+  provider that serves its id (from `calyx.toml`, or the built-in ones),
+  the variable its API key is read from, and whether it is set. A missing
+  key can be pasted there for the session: it is kept only in the Studio's
+  memory (never on disk, never sent back to the page), given to the runs,
+  evals and MCP servers the Studio starts, and only for a variable a
+  provider of the program uses. A model no provider serves gets the
+  `calyx.toml` lines to add one.
+
 ## 0.34.0 (2026-11-28)
 
 - Membership in preconditions: `requires state.status in [Delivered,
