@@ -47,7 +47,7 @@ const RATE_UNITS: &[&str] = &["s", "min", "h"];
 
 const DECLS: &[&str] = &[
     "model", "tool", "type", "message", "prompt", "graph", "entity", "def", "router", "policy",
-    "skill",
+    "skill", "eval",
 ];
 
 /// Declarations planned for later milestones.
@@ -382,6 +382,7 @@ impl Parser<'_> {
             "router" => self.router_decl().map(Decl::Router),
             "policy" => self.policy_decl().map(Decl::Policy),
             "skill" => self.skill_decl().map(Decl::Skill),
+            "eval" => self.eval_decl().map(Decl::Eval),
             w => {
                 if let Some((_, m)) = FUTURE_DECLS.iter().find(|(k, _)| *k == w) {
                     Err(self.unsupported(w, m))
@@ -507,6 +508,78 @@ impl Parser<'_> {
             policy,
             span: self.span_from(start),
         })
+    }
+
+    /// `eval name on graph:` then `cases "file.jsonl"`, `score check` and
+    /// `repeat n`.
+    fn eval_decl(&mut self) -> PResult<EvalDecl> {
+        let start = self.advance().span; // eval
+        let name = self.ident("an eval name")?;
+        self.expect_word("on")?;
+        let graph = self.ident("the graph the eval runs")?;
+        let mut d = EvalDecl {
+            name,
+            graph,
+            cases: None,
+            score: None,
+            repeat: None,
+            span: start,
+        };
+        for p in self.props("the eval's `cases`, `score` and `repeat`")? {
+            match (p.key.name.as_str(), p.value.as_slice()) {
+                (
+                    "cases",
+                    [
+                        Expr {
+                            kind: ExprKind::Str(s),
+                            span,
+                        },
+                    ],
+                ) if s.parts.is_empty() => d.cases = Some((s.text.clone(), *span)),
+                ("cases", _) => self.diags.push(
+                    Diagnostic::error("E0306", "invalid eval cases", p.span)
+                        .expected("`cases \"file.jsonl\"`: a file with one case per line"),
+                ),
+                (
+                    "score",
+                    [
+                        Expr {
+                            kind: ExprKind::Ident(n),
+                            span,
+                        },
+                    ],
+                ) => {
+                    d.score = Some(Ident {
+                        name: n.clone(),
+                        span: *span,
+                    });
+                }
+                ("score", _) => self.diags.push(
+                    Diagnostic::error("E0306", "invalid eval score", p.span)
+                        .expected("`score check`, with `check` a `def`"),
+                ),
+                (
+                    "repeat",
+                    [
+                        Expr {
+                            kind: ExprKind::Int { value, unit: None },
+                            span,
+                        },
+                    ],
+                ) if *value >= 1 => d.repeat = Some((*value, *span)),
+                ("repeat", _) => self.diags.push(
+                    Diagnostic::error("E0306", "invalid eval repeat", p.span)
+                        .expected("`repeat n`, with `n` a whole number from 1"),
+                ),
+                (k, _) => self.diags.push(
+                    Diagnostic::error("E0102", "unknown eval property", p.key.span)
+                        .expected("`cases`, `score` or `repeat`")
+                        .observed(format!("`{k}`")),
+                ),
+            }
+        }
+        d.span = self.span_from(start);
+        Ok(d)
     }
 
     /// `policy tool:` then `require cond`, `require param from tool.field`

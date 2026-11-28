@@ -551,6 +551,30 @@ pub struct Program {
     pub routers: Vec<Router>,
     /// `skill` declarations: what agents load on demand.
     pub skills: Vec<Skill>,
+    /// `eval` declarations, for `calyx eval`. Not in the JSON the runtime
+    /// gets, nor in the program's hash: changing an eval does not change
+    /// the program its runs resume.
+    pub evals: Vec<Eval>,
+}
+
+/// An `eval`: the graph each case runs, the file of cases, and the `def`
+/// that grades the answer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Eval {
+    pub name: String,
+    pub graph: String,
+    /// As written: relative to the program's file.
+    pub cases: String,
+    pub repeat: u64,
+    pub score: String,
+    /// The type of the score's `expected` parameter, when it has one.
+    pub expected: Option<String>,
+    /// The type of what the score grades.
+    pub answer: String,
+    /// What the score gives: `Bool`, or a number from 0 to 1.
+    pub grade: String,
+    /// JSON Schema of one line of the cases: `{"args": {...}, "expected": ...}`.
+    pub case_schema: String,
 }
 
 /// A skill: the description an agent sees, and the procedure it loads.

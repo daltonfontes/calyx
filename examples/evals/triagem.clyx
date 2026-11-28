@@ -1,0 +1,37 @@
+# Avaliação de um agente (`calyx eval`).
+#
+# `triar` classifica um chamado de suporte. O `eval` roda cada caso de
+# `triagem.jsonl` (os argumentos do grafo e a categoria esperada) e dá a
+# nota de cada resposta com `acertou`, um `def`: puro, então a mesma
+# resposta tem sempre a mesma nota. Cada caso roda 3 vezes, para ver a
+# variação do modelo.
+#
+#   calyx eval examples/evals/triagem.clyx --fake-models
+#   calyx eval examples/evals/triagem.clyx --models lite,flash --min 0.9
+
+model lite = "gemini-3.5-flash-lite"
+model flash = "gemini-3.5-flash"
+
+type Category = Billing | Bug | Account | Other
+
+type Triage:
+    category: Category
+    summary: Text
+
+prompt triage(ticket: Text) -> Triage:
+    """
+    Classifique o chamado de suporte abaixo e resuma-o em uma frase.
+
+    Chamado: {ticket}
+    """
+
+graph triar(ticket: Text) -> Triage:
+    return lite(triage(ticket))
+
+def acertou(expected: Category, answer: Triage) -> Bool:
+    return answer.category == expected and len(answer.summary) > 0
+
+eval triagem on triar:
+    cases "triagem.jsonl"
+    score acertou
+    repeat 3

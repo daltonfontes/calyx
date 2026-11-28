@@ -254,7 +254,7 @@ fn declaration_at(text: &str, pos: &Value) -> Option<(Source, Decl)> {
 
 fn kind(d: &Decl) -> (&'static str, u32) {
     // LSP SymbolKind: Class 5, Method 6, Interface 11, Function 12,
-    // String 15, Object 19, Struct 23.
+    // String 15, Object 19, Struct 23, Event 24.
     match d {
         Decl::Model(_) => ("model", 19),
         Decl::Tool(_) => ("tool", 6),
@@ -266,6 +266,7 @@ fn kind(d: &Decl) -> (&'static str, u32) {
         Decl::Router(_) => ("router", 19),
         Decl::Policy(_) => ("policy", 11),
         Decl::Skill(_) => ("skill", 15),
+        Decl::Eval(_) => ("eval", 24),
     }
 }
 
@@ -281,6 +282,7 @@ fn span_of(d: &Decl) -> Span {
         Decl::Router(x) => x.span,
         Decl::Policy(x) => x.span,
         Decl::Skill(x) => x.span,
+        Decl::Eval(x) => x.span,
     }
 }
 

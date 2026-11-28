@@ -27,6 +27,7 @@ pub enum Decl {
     Router(RouterDecl),
     Policy(PolicyDecl),
     Skill(SkillDecl),
+    Eval(EvalDecl),
 }
 
 impl Decl {
@@ -42,8 +43,25 @@ impl Decl {
             Decl::Router(d) => &d.name,
             Decl::Policy(d) => &d.tool,
             Decl::Skill(d) => &d.name,
+            Decl::Eval(d) => &d.name,
         }
     }
+}
+
+/// `eval name on graph:` then `cases "file.jsonl"`, `score check` and,
+/// optionally, `repeat n`: what `calyx eval` runs and grades.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EvalDecl {
+    pub name: Ident,
+    /// The graph each case runs.
+    pub graph: Ident,
+    /// `cases "file.jsonl"`: one case per line, relative to the program.
+    pub cases: Option<(String, Span)>,
+    /// `score check`: the `def` that grades an answer.
+    pub score: Option<Ident>,
+    /// `repeat 3`: how many times each case runs.
+    pub repeat: Option<(u64, Span)>,
+    pub span: Span,
 }
 
 /// `router name = route [m1, m2]:` then `policy cheapest_that_passes(check)`

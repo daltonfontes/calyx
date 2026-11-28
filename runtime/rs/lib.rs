@@ -113,6 +113,34 @@ pub fn run(
     args: &serde_json::Value,
     opts: RunOptions,
 ) -> Result<serde_json::Value, String> {
+    run_with_stats(ir_json, graph, args, opts).0
+}
+
+/// What a run cost: `model_calls`, `tool_calls`, `input_tokens`,
+/// `output_tokens`, `cost_usd` and `seconds`, finished or not.
+pub type Stats = serde_json::Value;
+
+/// [`run`], and what the run cost.
+pub fn run_with_stats(
+    ir_json: &str,
+    graph: &str,
+    args: &serde_json::Value,
+    opts: RunOptions,
+) -> (Result<serde_json::Value, String>, Stats) {
+    match run_inner(ir_json, graph, args, opts) {
+        Ok((result, stats)) => (result, stats),
+        Err(e) => (Err(e), serde_json::Value::Null),
+    }
+}
+
+type Outcome = (Result<serde_json::Value, String>, Stats);
+
+fn run_inner(
+    ir_json: &str,
+    graph: &str,
+    args: &serde_json::Value,
+    opts: RunOptions,
+) -> Result<Outcome, String> {
     let (args, sandboxes) = prepare_sandboxes(ir_json, graph, args, &opts)?;
     let args = &args;
     let options = serde_json::json!({
@@ -159,10 +187,12 @@ pub fn run(
     unsafe { calyx_run_free(out) };
     let v: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("invalid runtime output: {e}"))?;
-    match v.get("ok") {
+    let stats = v.get("stats").cloned().unwrap_or_default();
+    let result = match v.get("ok") {
         Some(value) => Ok(value.clone()),
         None => Err(v["error"].as_str().unwrap_or("unknown error").to_owned()),
-    }
+    };
+    Ok((result, stats))
 }
 
 /// The graph's `Sandbox` parameters (decision D13). A new run works on a

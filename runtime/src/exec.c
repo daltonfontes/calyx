@@ -4612,10 +4612,23 @@ char *calyx_run(const char *ir_json, const char *graph, const char *args_json,
         if (x->spent > 0) fprintf(stderr, ", %.4f USD", x->spent);
         fputc('\n', stderr);
     }
+    /* What the run cost, after the answer: `calyx eval` adds it up. */
+    cx_buf stats = {0};
+    cx_buf_printf(&stats,
+                  ",\"stats\":{\"model_calls\":%lu,\"tool_calls\":%lu,\"input_tokens\":%llu,"
+                  "\"output_tokens\":%llu,\"cost_usd\":%.6f,\"seconds\":%.3f}}",
+                  x->model_calls, x->tool_calls, x->input_tokens, x->output_tokens, x->spent,
+                  now() - x->t0);
     if (!result) {
         const char *e = x->err.len ? x->err.data : "unknown failure";
         out = error_json(e);
         if (x->journal) cx_journal_end(x->journal, NULL, e);
+        size_t n = out ? strlen(out) : 0;
+        char *more = n ? realloc(out, n + stats.len + 1) : NULL;
+        if (more) {
+            memcpy(more + n - 1, stats.data, stats.len + 1);
+            out = more;
+        }
     } else {
         cx_buf b = {0};
         cx_write(&b, result);
@@ -4623,10 +4636,11 @@ char *calyx_run(const char *ir_json, const char *graph, const char *args_json,
         cx_buf ok = {0};
         cx_buf_puts(&ok, "{\"ok\":");
         cx_buf_put(&ok, b.data, b.len);
-        cx_buf_putc(&ok, '}');
+        cx_buf_put(&ok, stats.data, stats.len);
         cx_buf_free(&b);
         out = cx_buf_take(&ok);
     }
+    cx_buf_free(&stats);
 
 done:
     cx_journal_close(x->journal);

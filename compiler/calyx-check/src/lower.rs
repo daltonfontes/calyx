@@ -80,7 +80,7 @@ pub fn lower(program: &Program, out: &mut ir::Program) {
                     text: k.text.as_ref().map_or(String::new(), |t| dedent(&t.text)),
                 });
             }
-            Decl::Tool(_) | Decl::Prompt(_) | Decl::Graph(_) | Decl::Policy(_) => {}
+            Decl::Tool(_) | Decl::Prompt(_) | Decl::Graph(_) | Decl::Policy(_) | Decl::Eval(_) => {}
         }
     }
     // Tools after types: their argument schemas need them.
@@ -211,6 +211,45 @@ pub fn lower(program: &Program, out: &mut ir::Program) {
             }
             _ => {}
         }
+    }
+    // What a line of an eval's cases must be: the graph's arguments, and
+    // what the score expects.
+    for d in &program.decls {
+        let Decl::Eval(e) = d else { continue };
+        let Some(ev) = out.evals.iter_mut().find(|x| x.name == e.name.name) else {
+            continue;
+        };
+        let graph = program.decls.iter().find_map(|d| match d {
+            Decl::Graph(g) if g.name.name == e.graph.name => Some(g),
+            _ => None,
+        });
+        let mut props = Vec::new();
+        let mut required = Vec::new();
+        for p in graph.map_or(&[][..], |g| g.params.as_slice()) {
+            let mut name = String::new();
+            ir_string(&mut name, &p.name.name);
+            props.push(format!("{name}:{}", cx.schema(&p.ty, 0)));
+            required.push(name);
+        }
+        let args = format!(
+            "{{\"type\":\"object\",\"properties\":{{{}}},\"required\":[{}]}}",
+            props.join(","),
+            required.join(",")
+        );
+        let expected = e
+            .score
+            .as_ref()
+            .and_then(|s| cx.defs.get(s.name.as_str()))
+            .filter(|(_, def)| def.params.len() == 2)
+            .map(|(_, def)| cx.schema(&def.params[0].ty, 0));
+        ev.case_schema = match expected {
+            Some(x) => format!(
+                "{{\"type\":\"object\",\"properties\":{{\"args\":{args},\"expected\":{x}}},\"required\":[\"args\",\"expected\"]}}"
+            ),
+            None => format!(
+                "{{\"type\":\"object\",\"properties\":{{\"args\":{args}}},\"required\":[\"args\"]}}"
+            ),
+        };
     }
 }
 

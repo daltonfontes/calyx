@@ -1344,6 +1344,7 @@ pub(crate) fn analyze(name: &str, text: &str) -> Value {
                 Decl::Router(_) => "router",
                 Decl::Policy(_) => "policy",
                 Decl::Skill(_) => "skill",
+                Decl::Eval(_) => "eval",
             };
             json!({"name": d.name().name, "kind": kind})
         }).collect::<Vec<_>>(),
