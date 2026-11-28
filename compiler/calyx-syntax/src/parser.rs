@@ -47,7 +47,7 @@ const RATE_UNITS: &[&str] = &["s", "min", "h"];
 
 const DECLS: &[&str] = &[
     "model", "tool", "type", "message", "prompt", "graph", "entity", "def", "router", "policy",
-    "skill", "eval",
+    "skill", "eval", "import",
 ];
 
 /// Declarations planned for later milestones.
@@ -383,6 +383,7 @@ impl Parser<'_> {
             "policy" => self.policy_decl().map(Decl::Policy),
             "skill" => self.skill_decl().map(Decl::Skill),
             "eval" => self.eval_decl().map(Decl::Eval),
+            "import" => self.import_decl().map(Decl::Import),
             w => {
                 if let Some((_, m)) = FUTURE_DECLS.iter().find(|(k, _)| *k == w) {
                     Err(self.unsupported(w, m))
@@ -506,6 +507,29 @@ impl Parser<'_> {
             name,
             models,
             policy,
+            span: self.span_from(start),
+        })
+    }
+
+    /// `import "path.clyx"`, on a line of its own.
+    fn import_decl(&mut self) -> PResult<ImportDecl> {
+        let start = self.advance().span; // import
+        let tok = self.expect(
+            TokenKind::Str,
+            "the file to import, as text: `import \"shared.clyx\"`",
+        )?;
+        let text = self.text_of(tok);
+        let path = text
+            .strip_prefix('"')
+            .and_then(|t| t.strip_suffix('"'))
+            .unwrap_or(text)
+            .to_owned();
+        Ok(ImportDecl {
+            name: Ident {
+                name: path.clone(),
+                span: tok.span,
+            },
+            path,
             span: self.span_from(start),
         })
     }

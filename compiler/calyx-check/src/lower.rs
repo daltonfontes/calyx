@@ -80,7 +80,12 @@ pub fn lower(program: &Program, out: &mut ir::Program) {
                     text: k.text.as_ref().map_or(String::new(), |t| dedent(&t.text)),
                 });
             }
-            Decl::Tool(_) | Decl::Prompt(_) | Decl::Graph(_) | Decl::Policy(_) | Decl::Eval(_) => {}
+            Decl::Tool(_)
+            | Decl::Prompt(_)
+            | Decl::Graph(_)
+            | Decl::Policy(_)
+            | Decl::Eval(_)
+            | Decl::Import(_) => {}
         }
     }
     // Tools after types: their argument schemas need them.

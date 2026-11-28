@@ -65,7 +65,8 @@ impl Diagnostic {
         if let Some(o) = &self.observed {
             let _ = writeln!(out, "- observed : {o}");
         }
-        let _ = writeln!(out, "Location: {}:{}:{}", src.name, at.line, at.col);
+        let file = src.file_name(self.span.start);
+        let _ = writeln!(out, "Location: {file}:{}:{}", at.line, at.col);
         out
     }
 
@@ -76,20 +77,23 @@ impl Diagnostic {
         let _ = write!(out, "\"severity\":\"{}\"", self.severity.as_str());
         let _ = write!(out, ",\"code\":\"{}\"", self.code);
         let _ = write!(out, ",\"message\":{}", json_string(&self.message));
+
         if let Some(e) = &self.expected {
             let _ = write!(out, ",\"expected\":{}", json_string(e));
         }
         if let Some(o) = &self.observed {
             let _ = write!(out, ",\"observed\":{}", json_string(o));
         }
+        // Offsets in its own file, in a program of several.
+        let base = src.files()[src.file_index(self.span.start)].0;
         let _ = write!(
             out,
             ",\"file\":{},\"line\":{},\"column\":{},\"start\":{},\"end\":{}}}",
-            json_string(&src.name),
+            json_string(src.file_name(self.span.start)),
             at.line,
             at.col,
-            self.span.start,
-            self.span.end
+            self.span.start - base,
+            self.span.end.saturating_sub(base)
         );
         out
     }

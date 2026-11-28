@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use calyx_syntax::ast::Decl;
@@ -162,10 +163,43 @@ fn file_name(uri: &str) -> String {
     uri.rsplit('/').next().unwrap_or(uri).replace("%20", " ")
 }
 
+/// The path of a `file://` URI.
+fn path_of(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let mut bytes = Vec::new();
+    let mut it = rest.bytes();
+    while let Some(b) = it.next() {
+        if b == b'%' {
+            let hex: Vec<u8> = it.by_ref().take(2).collect();
+            let n = std::str::from_utf8(&hex)
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())?;
+            bytes.push(n);
+        } else {
+            bytes.push(b);
+        }
+    }
+    let p = String::from_utf8(bytes).ok()?;
+    // `file:///C:/x` on Windows.
+    let p = match p.strip_prefix('/') {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => p,
+    };
+    Some(PathBuf::from(p))
+}
+
+/// The file's program, with what it imports (from the file on disk's folder).
+fn check(uri: &str, text: &str) -> calyx_check::Report {
+    match path_of(uri) {
+        Some(path) => calyx_check::check_file(&file_name(uri), &path, text, None),
+        None => calyx_check::check(&file_name(uri), text),
+    }
+}
+
 fn publish(out: &mut impl Write, uri: &str, text: &str) {
-    let report = calyx_check::check(&file_name(uri), text);
+    let report = check(uri, text);
     let diagnostics: Vec<Value> = report
-        .diagnostics
+        .in_first_file()
         .iter()
         .map(|d| {
             let mut message = d.message.clone();
@@ -254,7 +288,7 @@ fn declaration_at(text: &str, pos: &Value) -> Option<(Source, Decl)> {
 
 fn kind(d: &Decl) -> (&'static str, u32) {
     // LSP SymbolKind: Class 5, Method 6, Interface 11, Function 12,
-    // String 15, Object 19, Struct 23, Event 24.
+    // String 15, Object 19, Struct 23, Event 24, Module 2.
     match d {
         Decl::Model(_) => ("model", 19),
         Decl::Tool(_) => ("tool", 6),
@@ -267,6 +301,7 @@ fn kind(d: &Decl) -> (&'static str, u32) {
         Decl::Policy(_) => ("policy", 11),
         Decl::Skill(_) => ("skill", 15),
         Decl::Eval(_) => ("eval", 24),
+        Decl::Import(_) => ("import", 2),
     }
 }
 
@@ -283,6 +318,7 @@ fn span_of(d: &Decl) -> Span {
         Decl::Policy(x) => x.span,
         Decl::Skill(x) => x.span,
         Decl::Eval(x) => x.span,
+        Decl::Import(x) => x.span,
     }
 }
 

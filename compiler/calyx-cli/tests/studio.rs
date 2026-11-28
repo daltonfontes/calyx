@@ -957,3 +957,37 @@ graph main(x: Text) -> Text:
     );
     assert!(models(&s)[1]["set"].is_null());
 }
+
+#[test]
+fn a_problem_in_an_imported_file_shows_on_its_import() {
+    let s = Studio::start("imports", &[]);
+    std::fs::write(
+        s.dir.join("ws/sub/types.clyx"),
+        "type Order:\n    id: Text\n\ngraph oops() -> Nat:\n    return nope\n",
+    )
+    .unwrap();
+    let text = "import \"sub/types.clyx\"\n\ngraph main(o: Order) -> Text:\n    return o.id\n";
+    let (status, body) = s.post("/api/check?path=p.clyx", text);
+    assert_eq!(status, 200);
+    let p = json(&body);
+    let d = &p["diagnostics"][0];
+    assert_eq!(d["code"], "E0602", "{p}");
+    assert_eq!(d["start"]["line"], 0, "on the import, line 1: {d}");
+    assert!(
+        d["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("in sub/types.clyx:5:12: "),
+        "{d}"
+    );
+    // An import that leads out of the workspace is not read.
+    let (_, body) = s.post("/api/check?path=p.clyx", "import \"../secret.clyx\"\n");
+    let p = json(&body);
+    assert_eq!(p["diagnostics"][0]["code"], "E0115", "{p}");
+    assert!(
+        p["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("out of the workspace")
+    );
+}

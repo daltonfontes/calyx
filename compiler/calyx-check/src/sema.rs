@@ -259,8 +259,9 @@ impl<'p> Cx<'_, 'p> {
     fn collect(&mut self, program: &'p Program) {
         let mut seen: HashMap<&str, Span> = HashMap::new();
         for d in &program.decls {
-            // A policy is named by its tool, declared elsewhere.
-            if matches!(d, Decl::Policy(_)) {
+            // A policy is named by its tool, declared elsewhere; an import
+            // declares nothing itself.
+            if matches!(d, Decl::Policy(_) | Decl::Import(_)) {
                 continue;
             }
             let name = d.name();
@@ -406,7 +407,8 @@ impl<'p> Cx<'_, 'p> {
                 | Decl::Type(_)
                 | Decl::Router(_)
                 | Decl::Policy(_)
-                | Decl::Eval(_) => {}
+                | Decl::Eval(_)
+                | Decl::Import(_) => {}
             }
         }
         self.check_write_contracts(program);

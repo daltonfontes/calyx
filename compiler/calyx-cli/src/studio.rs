@@ -449,7 +449,7 @@ fn handle(mut stream: TcpStream, ws: &Workspace) {
                     if !since.is_empty() && since == hash(&text) {
                         respond(&mut stream, 204, "text/plain", "")
                     } else {
-                        let a = analyze(&rel, &text);
+                        let a = analyze(&rel, &text, Some((&ws.root.join(&rel), &ws.root)));
                         respond(&mut stream, 200, "application/json", &a.to_string())
                     }
                 }
@@ -497,7 +497,7 @@ fn handle(mut stream: TcpStream, ws: &Workspace) {
                     }
                 }
             }
-            let a = analyze(&rel, &text);
+            let a = analyze(&rel, &text, Some((&ws.root.join(&rel), &ws.root)));
             respond(&mut stream, 200, "application/json", &a.to_string());
         }
         ("POST", "/api/rename") => {
@@ -1372,12 +1372,18 @@ fn hash(text: &str) -> String {
 }
 
 /// The text, checked: its problems and, if it has none, its graphs.
-pub(crate) fn analyze(name: &str, text: &str) -> Value {
-    let report = calyx_check::check(name, text);
+/// With `file` (its path, and the workspace's), its `import`s are read
+/// too, from inside the workspace; a problem in an imported file is shown
+/// on the `import` that brings it.
+pub(crate) fn analyze(name: &str, text: &str, file: Option<(&Path, &Path)>) -> Value {
+    let report = match file {
+        Some((path, root)) => calyx_check::check_file(name, path, text, Some(root)),
+        None => calyx_check::check(name, text),
+    };
     let src = &report.source;
     let at = |offset: u32| crate::lsp::position(src, offset);
     let diagnostics: Vec<Value> = report
-        .diagnostics
+        .in_first_file()
         .iter()
         .map(|d| {
             json!({
@@ -1563,6 +1569,7 @@ pub(crate) fn analyze(name: &str, text: &str) -> Value {
                 Decl::Policy(_) => "policy",
                 Decl::Skill(_) => "skill",
                 Decl::Eval(_) => "eval",
+                Decl::Import(_) => "import",
             };
             json!({"name": d.name().name, "kind": kind})
         }).collect::<Vec<_>>(),

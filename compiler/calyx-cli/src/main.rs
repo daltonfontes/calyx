@@ -331,7 +331,7 @@ fn check(args: &[String]) -> ExitCode {
     };
 
     let started = Instant::now();
-    let report = calyx_check::check(&file, &text);
+    let report = calyx_check::check_file(&file, Path::new(&file), &text, None);
     let elapsed = started.elapsed();
 
     if json {
@@ -643,7 +643,10 @@ fn build(args: &[String]) -> ExitCode {
             || file.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         ),
-        source: read_source(&file).unwrap_or_default(),
+        // With what it imports: the binary needs no file beside it.
+        source: compile_report(&Origin::File(file.clone()))
+            .map(|r| r.source.text)
+            .unwrap_or_default(),
         graph: graph.clone(),
         config,
     };
@@ -1419,22 +1422,27 @@ pub fn read_source(path: &Path) -> std::io::Result<String> {
 }
 
 fn compile(origin: &Origin) -> Result<calyx_ir::Program, ExitCode> {
-    let (name, text) = match origin {
+    compile_report(origin).map(|r| r.ir)
+}
+
+/// The checked program: a file with what it imports, or a built binary's
+/// program (its files, already joined, as built).
+fn compile_report(origin: &Origin) -> Result<calyx_check::Report, ExitCode> {
+    let report = match origin {
         Origin::File(file) => {
             let text = read_source(file).map_err(|e| {
                 eprintln!("{}: cannot read `{}`: {e}", command(), file.display());
                 ExitCode::from(2)
             })?;
-            (file.display().to_string(), text)
+            calyx_check::check_file(&file.display().to_string(), file, &text, None)
         }
-        Origin::Bundle(_, b) => (b.file.clone(), b.source.clone()),
+        Origin::Bundle(_, b) => calyx_check::check(&b.file, &b.source),
     };
-    let report = calyx_check::check(&name, &text);
     if report.has_errors() {
         print!("{}", report.render());
         return Err(ExitCode::from(1));
     }
-    Ok(report.ir)
+    Ok(report)
 }
 
 /// `--config FILE`; or the `calyx.toml` next to the program or above it;
