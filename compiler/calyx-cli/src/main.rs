@@ -54,7 +54,7 @@ commands:
       Independent calls run in parallel, up to the graph's `limits threads`
       (8 by default).
   eval <file.clyx> [--eval NAME] [--models M1,M2] [--fake-models] [--min SCORE]
-                  [--json] [--no-journal] [--config FILE]
+                  [--json] [--no-journal] [--regrade] [--config FILE]
       Run the cases of the program's `eval`s and grade each answer with the
       eval's `score` (a `def`). Each case is a run with its journal: a case
       that fails names its run, to see in `replay` or `calyx studio`.
@@ -62,6 +62,9 @@ commands:
       an id), with every model of the program replaced by it, and compares.
       --min fails (exit 1) when a score is below it, e.g. `--min 0.9` in CI.
       --json prints the results as JSON.
+      Results are kept in .calyx/evals/<eval>/; --regrade grades the
+      answers of the last ones again with the score as it is now, without
+      running the cases (a judge is asked again).
   serve <file.clyx> [--http ADDR] [--fake-models] [--config FILE]
       Serve the program over MCP (stdio): each graph is a tool, for any MCP
       client (Claude Desktop, an IDE, another agent). A graph that writes is
