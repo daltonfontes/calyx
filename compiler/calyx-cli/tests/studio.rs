@@ -48,6 +48,9 @@ impl Studio {
             .args(args)
             .args(["--port", "0", "--no-open"])
             .current_dir(dir.join("ws"))
+            // What the Providers tab says must not depend on this machine.
+            .env_remove("GEMINI_API_KEY")
+            .env_remove("MINE_API_KEY")
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -860,4 +863,97 @@ eval parity on classify:
         .0,
         400
     );
+}
+
+#[test]
+fn providers_say_which_key_each_model_needs_and_take_one_for_the_session() {
+    let s = Studio::start("keys", &[]);
+    // A provider of its own, at a port where nothing listens.
+    std::fs::write(
+        s.dir.join("ws/calyx.toml"),
+        "[providers.mine]\nurl = \"http://127.0.0.1:9/v1\"\nkey_env = \"MINE_API_KEY\"\nmodels = [\"mine-\"]\n",
+    )
+    .unwrap();
+    let text = r#"model a = "gemini-3.5-flash"
+model b = "mine-large"
+model c = "fake"
+model d = "nobody-knows"
+
+prompt hi(x: Text) -> Text:
+    """
+    {x}
+    """
+
+graph main(x: Text) -> Text:
+    return b(hi(x))
+"#;
+    std::fs::write(s.dir.join("ws/k.clyx"), text).unwrap();
+    let models = |s: &Studio| {
+        let (status, body) = s.post("/api/providers?path=k.clyx", text);
+        assert_eq!(status, 200, "{body}");
+        json(&body)["models"].as_array().unwrap().clone()
+    };
+    let m = models(&s);
+    assert_eq!(m[0]["provider"], "gemini");
+    assert_eq!(m[0]["key_env"], "GEMINI_API_KEY");
+    assert!(m[0]["set"].is_null(), "{}", m[0]);
+    assert_eq!(m[1]["provider"], "mine");
+    assert_eq!(m[2]["fake"], true);
+    assert!(m[3]["provider"].is_null());
+
+    // Without its key, the run says which variable is missing.
+    let run = |s: &Studio| {
+        let (status, out) = s.post(
+            "/api/run?path=k.clyx",
+            r#"{"graph": "main", "args": {"x": "oi"}, "fake": false}"#,
+        );
+        assert_eq!(status, 200, "{out}");
+        let key = json(&out)["key"].as_u64().unwrap();
+        for _ in 0..300 {
+            let state = json(&s.get(&format!("/api/run?key={key}")).1);
+            if state["status"] != "running" {
+                return state["trace"].as_str().unwrap_or_default().to_owned();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("the run did not end");
+    };
+    assert!(run(&s).contains("MINE_API_KEY"));
+
+    // Pasted in the page: kept, never sent back, and given to the run.
+    let secret = "sk-test-not-a-real-key";
+    let (status, _) = s.post(
+        "/api/key?path=k.clyx",
+        &format!(r#"{{"env": "MINE_API_KEY", "value": "{secret}"}}"#),
+    );
+    assert_eq!(status, 200);
+    let m = models(&s);
+    assert_eq!(m[1]["set"], "studio");
+    assert!(
+        !s.post("/api/providers?path=k.clyx", text)
+            .1
+            .contains(secret)
+    );
+    let trace = run(&s);
+    assert!(!trace.contains("needs the environment variable"), "{trace}");
+    assert!(!trace.contains(secret), "{trace}");
+
+    // Only a provider's variable, and an empty value forgets it.
+    assert_eq!(
+        s.post(
+            "/api/key?path=k.clyx",
+            r#"{"env": "PATH", "value": "/tmp"}"#
+        )
+        .0,
+        400
+    );
+    assert_eq!(
+        s.post(
+            "/api/key?path=k.clyx",
+            r#"{"env": "MINE_API_KEY", "value": ""}"#
+        )
+        .0,
+        200
+    );
+    assert!(models(&s)[1]["set"].is_null());
 }

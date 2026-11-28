@@ -307,6 +307,14 @@ dialog .check small { color: var(--muted); }
 .ev .sum b { font-size: 14px; }
 .ev .model { padding: 8px 12px 0; font-weight: 600; }
 .ev td button { padding: 2px 8px; font-size: 11.5px; }
+.keys table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.keys th { text-align: left; font-weight: 600; font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); padding: 6px 12px; }
+.keys td { padding: 6px 12px; border-top: 1px solid var(--line); vertical-align: middle; }
+.keys code { font-family: var(--mono); font-size: 12px; }
+.keys .ok { color: var(--accent); font-weight: 600; } .keys .miss { color: var(--warn); font-weight: 600; } .keys .dim { color: var(--muted); }
+.keys input[type=password] { width: 260px; }
+.keys .note { padding: 8px 12px 10px; color: var(--muted); font-size: 12px; }
+.keys pre { margin: 6px 0 0; font: 12px/1.45 var(--mono); color: var(--text); background: var(--panel2); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; }
 
 @media (max-width: 760px) {
   .app { grid-template-columns: 1fr; }
@@ -444,12 +452,13 @@ dialog .check small { color: var(--muted); }
 </dialog>
 
 <footer id="problems">
-  <div class="fbar" id="fbar"><button class="ftab on" data-tab="p">Problems <span id="pcount"></span></button><button class="ftab" data-tab="r" id="runTab" hidden>Run <span id="rstat"></span></button><button class="ftab" data-tab="h" id="histTab">Runs <span id="hcount"></span></button><button class="ftab" data-tab="m" id="mcpTab" title="This program as an MCP server: what an agent sees">MCP <span id="mstat"></span></button><button class="ftab" data-tab="e" id="evalTab" title="Run the file's evals and grade the answers">Evals <span id="estat"></span></button><span class="spacer"></span><span id="ptoggle">▾</span></div>
+  <div class="fbar" id="fbar"><button class="ftab on" data-tab="p">Problems <span id="pcount"></span></button><button class="ftab" data-tab="r" id="runTab" hidden>Run <span id="rstat"></span></button><button class="ftab" data-tab="h" id="histTab">Runs <span id="hcount"></span></button><button class="ftab" data-tab="m" id="mcpTab" title="This program as an MCP server: what an agent sees">MCP <span id="mstat"></span></button><button class="ftab" data-tab="e" id="evalTab" title="Run the file's evals and grade the answers">Evals <span id="estat"></span></button><button class="ftab" data-tab="k" id="keyTab" title="The models of this file, their providers and API keys">Providers <span id="kstat"></span></button><span class="spacer"></span><span id="ptoggle">▾</span></div>
   <div class="list" id="plist"></div>
   <div class="list" id="rlist" hidden></div>
   <div class="list runs" id="hlist" hidden></div>
   <div class="list" id="mlist" hidden></div>
   <div class="list" id="elist" hidden></div>
+  <div class="list" id="klist" hidden></div>
 </footer>
 
 <script>
@@ -975,6 +984,8 @@ window.addEventListener("drop", (e) => {
 /* ---------- state from a check ---------- */
 function apply(a) {
   state.last = a;
+  // A file just opened: does it have the keys its models need?
+  if (state.path && state.providersFor !== state.path) { state.providersFor = state.path; loadProviders(); }
   $("file").innerHTML = `<b>${esc(base(state.path || a.file))}</b>`;
   document.title = `${base(state.path || a.file)} · Calyx Studio`;
   const first = !state.graphs.length && a.ok && a.graphs.length;
@@ -1012,10 +1023,11 @@ $("fbar").onclick = (e) => {
 };
 function showTab(tab) {
   for (const b of document.querySelectorAll(".ftab")) b.classList.toggle("on", b.dataset.tab === tab);
-  $("plist").hidden = tab !== "p"; $("rlist").hidden = tab !== "r"; $("hlist").hidden = tab !== "h"; $("mlist").hidden = tab !== "m"; $("elist").hidden = tab !== "e";
+  $("plist").hidden = tab !== "p"; $("rlist").hidden = tab !== "r"; $("hlist").hidden = tab !== "h"; $("mlist").hidden = tab !== "m"; $("elist").hidden = tab !== "e"; $("klist").hidden = tab !== "k";
   $("problems").classList.toggle("wide", tab !== "p");
   if (tab === "m") paintMcp();
   if (tab === "e") paintEvals();
+  if (tab === "k") loadProviders();
   if (tab === "h") loadRuns();
   $("problems").classList.remove("closed"); $("ptoggle").textContent = "▾";
 }
@@ -1681,6 +1693,63 @@ async function runEval(name, regrade) {
   }
   st.busy = false; st.done = true;
   if (path === state.path) { paintEvals(); loadRuns(); }
+}
+
+/* ---------- providers and keys ---------- */
+// Which provider serves each model of the file, and whether its key is
+// there. A key pasted here stays in the studio's memory (never on disk,
+// never sent back) and goes to the runs it starts.
+state.providers = null;
+async function loadProviders() {
+  if (!state.path) { $("klist").innerHTML = ""; return; }
+  const path = state.path;
+  const r = await post("/api/providers?path=" + enc(path), code.value);
+  if (!r.ok || path !== state.path) return;
+  state.providers = await r.json();
+  paintProviders();
+}
+function paintProviders() {
+  const p = state.providers, el = $("klist");
+  if (!p) return;
+  const missing = p.models.filter((m) => m.key_env && !m.set).length + p.models.filter((m) => !m.fake && !m.provider).length;
+  $("kstat").innerHTML = missing ? `<span class="rs-waiting">●</span>` : "";
+  const status = (m) => m.fake ? `<span class="dim">fake model: no key</span>`
+    : !m.provider ? `<span class="miss">no provider for this id</span>`
+    : m.set === "environment" ? `<span class="ok">✓ set</span> <span class="dim">in the environment</span>`
+    : m.set === "studio" ? `<span class="ok">✓ set</span> <span class="dim">in this Studio, until it closes</span>`
+    : `<span class="miss">missing</span>`;
+  const action = (m) => !m.key_env ? ""
+    : m.set === "studio" ? `<button data-forget="${esc(m.key_env)}">Forget</button>`
+    : m.set ? "" : `<form class="keyform" data-env="${esc(m.key_env)}" style="display:flex;gap:6px"><input type="password" autocomplete="off" spellcheck="false" placeholder="paste the ${esc(m.key_env)} key"><button class="primary" type="submit">Use</button></form>`;
+  // Two models of one provider share a key: its field is on the first.
+  const first = new Map();
+  for (const m of p.models) if (m.key_env && !first.has(m.key_env)) first.set(m.key_env, m.name);
+  const act = (m) => m.key_env && first.get(m.key_env) !== m.name && !m.set ? `<span class="dim">the key of ${esc(first.get(m.key_env))}</span>` : action(m);
+  const rows = p.models.map((m) => `<tr><td><code>${esc(m.name)}</code></td><td><code>${esc(m.id)}</code></td>
+    <td>${m.provider ? esc(m.provider) + ` <span class="dim">${esc(m.url || "")}</span>` : m.fake ? "—" : ""}</td>
+    <td>${m.key_env ? `<code>${esc(m.key_env)}</code>` : ""}</td><td>${status(m)}</td><td>${act(m)}</td></tr>`).join("");
+  const noProvider = p.models.filter((m) => !m.fake && !m.provider);
+  el.innerHTML = `<div class="keys">${p.models.length ? `<table><tr><th>model</th><th>id</th><th>provider</th><th>key variable</th><th>key</th><th></th></tr>${rows}</table>` : `<div class="none">This file declares no model.</div>`}
+    ${noProvider.length ? `<div class="note">No provider serves <code>${esc(noProvider[0].id)}</code>. Built in: <code>gemini-*</code>, <code>gpt-*</code>, <code>nvidia/*</code>. For another API in the OpenAI format, add to <code>calyx.toml</code> next to the program${p.config ? ` (now <code>${esc(p.config)}</code>)` : ""}:<pre>[providers.mine]
+url = "&lt;the API's address&gt;/v1"   # its OpenAI-format endpoint
+key_env = "MINE_API_KEY"     # the variable's name, never the key
+models = ["${esc(noProvider[0].id.split(/[-/]/)[0])}"]</pre></div>` : ""}
+    ${p.config_error ? `<div class="note" style="color:var(--err)">${esc(p.config_error)}</div>` : ""}
+    <div class="note">A key pasted here is kept only in this Studio's memory: never written to disk or sent back to the page, gone when the Studio closes. Runs, evals and MCP started from here use it; uncheck <b>Fake models</b> to call the real model. To keep a key, set the variable before <code>calyx studio</code> (PowerShell: <code>$env:GEMINI_API_KEY = "..."</code>).</div></div>`;
+  for (const f of el.querySelectorAll(".keyform")) f.onsubmit = async (e) => {
+    e.preventDefault();
+    const input = f.querySelector("input"), value = input.value.trim();
+    if (!value) return;
+    const r = await post("/api/key?path=" + enc(state.path), JSON.stringify({ env: f.dataset.env, value }));
+    input.value = "";
+    if (!r.ok) { toast(await r.text(), true); return; }
+    toast(`${f.dataset.env} set for this Studio`);
+    loadProviders();
+  };
+  for (const b of el.querySelectorAll("[data-forget]")) b.onclick = async () => {
+    await post("/api/key?path=" + enc(state.path), JSON.stringify({ env: b.dataset.forget, value: "" }));
+    loadProviders();
+  };
 }
 
 /* ---------- past runs ---------- */
