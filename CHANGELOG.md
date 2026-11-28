@@ -7,6 +7,14 @@ the binary of that version, which the installers keep (see
 [docs/operacao.md](docs/operacao.md), section 4). Every release, with its
 binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releases).
 
+## 0.34.0 (2026-11-28)
+
+- Membership in preconditions: `requires state.status in [Delivered,
+  Returned]`, `requires to in state.owners`. A list of values may be
+  written in a `requires`; `in` reaches the tool as `{"op": "in", "l",
+  "r"}` (an item of a list, a part of a text, a key of a map), and
+  `examples/tools/fake_store.py` checks it.
+
 ## 0.33.0 (2026-11-28)
 
 - Calyx Studio has an **Evals** tab: the file's evals, each run from the

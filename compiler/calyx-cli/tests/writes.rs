@@ -16,7 +16,7 @@ use serde_json::Value;
 fn program(policy: &str) -> String {
     format!(
         r#"
-type Status = Pending | Delivered | Cancelled
+type Status = Pending | Delivered | Returned | Cancelled
 
 type OrderState:
     status: Status
@@ -74,6 +74,15 @@ graph pay(request: Text, order: Text, amount: Float, body: Text) -> Text:
     notice = email("ana@exemplo.org", "pedido {{order}}", body)
     notice after paid
     return "ok"
+
+graph settled(request: Text, order: Text, amount: Float) -> Text:
+    ok = [Delivered, Returned]
+    paid = try refund(request, order, amount):
+        requires state.status in ok
+        requires state.status in [Delivered, Returned]
+    return match paid:
+        case Ok(_): "pago"
+        case Failed(error): "recusado: {{error}}"
 
 graph careful(request: Text, order: Text, amount: Float) -> Text:
     paid = try refund(request, order, amount):
@@ -229,6 +238,37 @@ fn preconditions_are_checked_by_the_tool_on_the_current_state() {
     ]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(text(&out.stdout).starts_with("recusado: tool `refund` failed: PreconditionFailed"));
+}
+
+#[test]
+fn a_precondition_can_ask_whether_the_state_is_one_of_several() {
+    let d = Dir::new("requires-in", "pause");
+    let run = |order: &str| {
+        d.calyx(&[
+            "run",
+            "p.clyx",
+            "--graph",
+            "settled",
+            "--quiet",
+            "--request",
+            order,
+            "--order",
+            order,
+            "--amount",
+            "10",
+        ])
+    };
+    let out = run("A100");
+    assert_eq!(text(&out.stdout).trim(), "pago", "{}", text(&out.stderr));
+    assert_eq!(d.refunded("A100"), 10.0);
+    // A200 is pending: neither of the two.
+    let out = run("A200");
+    let said = text(&out.stdout);
+    assert!(
+        said.contains("PreconditionFailed: state.status in [\"Delivered\", \"Returned\"]"),
+        "{said}"
+    );
+    assert_eq!(d.refunded("A200"), 0.0);
 }
 
 #[test]

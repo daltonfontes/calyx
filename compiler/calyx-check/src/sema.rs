@@ -3951,7 +3951,7 @@ impl<'p> Cx<'_, 'p> {
             if let Some(span) = not_an_operator(r) {
                 self.push(
                     err("E0638", "`requires` may only use operators and values", span)
-                        .expected("comparisons, `+ - * /`, `and`, `or`, `not`, `state.field` and values of the graph")
+                        .expected("comparisons, `+ - * /`, `in`, `and`, `or`, `not`, lists, `state.field` and values of the graph")
                         .observed("a call or another construct the tool cannot evaluate"),
                 );
                 continue;
@@ -5144,6 +5144,8 @@ fn not_an_operator(e: &Expr) -> Option<Span> {
             not_an_operator(left).or_else(|| not_an_operator(right))
         }
         ExprKind::Unary { value, .. } => not_an_operator(value),
+        // `state.status in [Paid, Delivered]`: a list of values.
+        ExprKind::List(items) => items.iter().find_map(not_an_operator),
         _ => Some(e.span),
     }
 }

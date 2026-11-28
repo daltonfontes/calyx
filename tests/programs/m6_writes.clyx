@@ -1,9 +1,10 @@
 # External writes (M6): keys, preconditions, uncertain outcomes, order.
-type Status = Open | Closed
+type Status = Open | Frozen | Closed
 
 type Account:
     status: Status
     balance: Float
+    owners: List[Text]
 
 tool transfer(id: Text, to: Text, amount: Float) -> Unit:
     effect write
@@ -29,6 +30,7 @@ graph pay(id: Text, to: Text, amount: Float, limit: Float) -> Text:
     sent = transfer(id, to, amount):
         requires state.status == Open and not (state.balance < amount)
         requires state.balance - amount >= limit
+        requires state.status in [Open, Frozen] and to in state.owners
     told = notify(to, "pago")
     told after sent
     logged = post("{id} pago")

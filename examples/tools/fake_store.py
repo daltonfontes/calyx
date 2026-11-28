@@ -113,6 +113,8 @@ OPS = {
     "+": lambda a, b: a + b, "-": lambda a, b: a - b,
     "*": lambda a, b: a * b, "/": lambda a, b: a / b,
     "and": lambda a, b: a and b, "or": lambda a, b: a or b,
+    # An item of a list, a part of a text, a key of a map.
+    "in": lambda a, b: a in b,
 }
 
 
