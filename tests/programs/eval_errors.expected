@@ -1,0 +1,36 @@
+error[E0730]: an eval of an unknown graph
+- expected : a graph declared with `graph`
+- observed : `missing`
+Location: eval_errors.clyx:17:11
+
+error[E0732]: an eval's score takes the answer and grades it
+- expected : `def check(answer: T) -> Bool` or `def check(expected: E, answer: T) -> Bool` (or a `Float` from 0 to 1)
+- observed : `no_grade` takes 1 value(s) and gives `Text`
+Location: eval_errors.clyx:19:11
+
+error[E0731]: an eval needs its cases
+- expected : `cases "file.jsonl"`: one case per line, `{"args": {...}, "expected": ...}`
+Location: eval_errors.clyx:21:6
+
+error[E0731]: an eval needs a score
+- expected : `score check`, with `def check(expected: E, answer: T) -> Bool`
+Location: eval_errors.clyx:21:6
+
+error[E0732]: an eval's score is a `def`
+- expected : `def check(expected: E, answer: T) -> Bool`: pure, so a run graded again gets the same grade
+- observed : `not_a_def`
+Location: eval_errors.clyx:26:11
+
+error[E0732]: an eval's score takes the answer and grades it
+- expected : `def check(answer: T) -> Bool` or `def check(expected: E, answer: T) -> Bool` (or a `Float` from 0 to 1)
+- observed : `no_grade` takes 1 value(s) and gives `Text`
+Location: eval_errors.clyx:30:11
+
+error[E0733]: the score does not take what the graph answers
+- expected : `answer` of type `Answer`, what `g` returns
+- observed : `answer: Nat`
+Location: eval_errors.clyx:34:11
+
+error[E0306]: invalid eval repeat
+- expected : `repeat n`, with `n` a whole number from 1
+Location: eval_errors.clyx:35:5

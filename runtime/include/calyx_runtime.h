@@ -36,7 +36,9 @@ int calyx_runtime_verify(const char *src, size_t len, char **diagnostics_json);
  *   "program": "path"    recorded in the journal, to find the source again
  *
  * Returns {"ok": value} or {"error": message} as JSON, to be released with
- * calyx_run_free(). Effects go through the I/O layer (calyx_io.h).
+ * calyx_run_free(). Once the run has started, the object also has "stats":
+ * {"model_calls", "tool_calls", "input_tokens", "output_tokens",
+ * "cost_usd", "seconds"}. Effects go through the I/O layer (calyx_io.h).
  */
 char *calyx_run(const char *ir_json, const char *graph, const char *args_json,
                 const char *options_json);

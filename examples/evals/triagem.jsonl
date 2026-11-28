@@ -1,0 +1,4 @@
+{"name": "cobrança em dobro", "args": {"ticket": "Fui cobrado duas vezes no cartão este mês"}, "expected": "Billing"}
+{"name": "app fecha sozinho", "args": {"ticket": "O aplicativo fecha sozinho quando abro o carrinho"}, "expected": "Bug"}
+{"name": "senha", "args": {"ticket": "Não consigo entrar na minha conta, esqueci a senha"}, "expected": "Account"}
+{"name": "elogio", "args": {"ticket": "Só queria dizer que adorei o atendimento"}, "expected": "Other"}

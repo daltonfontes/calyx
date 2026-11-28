@@ -7,6 +7,25 @@ the binary of that version, which the installers keep (see
 [docs/operacao.md](docs/operacao.md), section 4). Every release, with its
 binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releases).
 
+## 0.29.0 (2026-11-28)
+
+- Agent evals. An `eval name on graph:` declaration names a file of cases
+  (`cases "file.jsonl"`, one `{"args": {...}, "expected": ...}` per line),
+  a `score` (a `def` taking `(answer)` or `(expected, answer)` and giving
+  `Bool` or a number from 0 to 1) and, optionally, `repeat n`. The
+  compiler checks it (`E0730`-`E0733`). An eval is not part of the program
+  that runs, nor of its hash: adding or changing one does not stop runs
+  from resuming.
+- `calyx eval file.clyx` runs every case and grades it. Each case is first
+  checked against the graph's parameters and the score's `expected`, with
+  the line of each problem, before any call is made. Each case is a run
+  with its journal, and a failing case names its run (`calyx replay`, or
+  Runs in Calyx Studio). `--models a,b` runs the cases once per model and
+  compares score, calls, tokens, cost and time; `--min 0.9` exits with 1
+  below it, for CI; `--json` prints every result.
+- The runtime's answer (`calyx_run`) also says what the run cost:
+  `"stats"`, with model and tool calls, tokens, USD and seconds.
+
 ## 0.28.0 (2026-11-19)
 
 - Slices, as in Python: `x[a:b]` is the items of a list, or the characters

@@ -34,6 +34,7 @@ pub fn check_program(program: &Program, diags: &mut Vec<Diagnostic>) -> ir::Prog
         recursing: None,
         policies: HashMap::new(),
         skills: HashSet::new(),
+        evals: Vec::new(),
     };
     cx.collect(program);
     cx.resolve_signatures(program);
@@ -52,6 +53,7 @@ pub fn check_program(program: &Program, diags: &mut Vec<Diagnostic>) -> ir::Prog
     graphs.sort_by_key(|g: &ir::Graph| position.get(g.name.as_str()).copied().unwrap_or(0));
     ir::Program {
         graphs,
+        evals: std::mem::take(&mut cx.evals),
         ..Default::default()
     }
 }
@@ -228,6 +230,8 @@ struct Cx<'a, 'p> {
     policies: HashMap<&'p str, &'p PolicyDecl>,
     /// `skill` declarations: what agents may load on demand.
     skills: HashSet<&'p str>,
+    /// `eval` declarations that check, for `calyx eval`.
+    evals: Vec<ir::Eval>,
 }
 
 fn err(code: &'static str, msg: impl Into<String>, span: Span) -> Diagnostic {
@@ -392,7 +396,11 @@ impl<'p> Cx<'_, 'p> {
                         );
                     }
                 }
-                Decl::Model(_) | Decl::Type(_) | Decl::Router(_) | Decl::Policy(_) => {}
+                Decl::Model(_)
+                | Decl::Type(_)
+                | Decl::Router(_)
+                | Decl::Policy(_)
+                | Decl::Eval(_) => {}
             }
         }
         self.check_write_contracts(program);
@@ -407,6 +415,11 @@ impl<'p> Cx<'_, 'p> {
             }
         }
         self.no_recursive_defs(program);
+        for d in &program.decls {
+            if let Decl::Eval(e) = d {
+                self.check_eval(e);
+            }
+        }
         for d in &program.decls {
             if let Decl::Entity(e) = d {
                 self.check_entity(e);
@@ -4395,6 +4408,91 @@ impl<'p> Cx<'_, 'p> {
                     .observed(format!("`{}`", check.name)),
             ),
         }
+    }
+
+    /// An `eval`: a graph of the program, a file of cases and a `def` that
+    /// grades the graph's answer, `(answer)` or `(expected, answer)`, with
+    /// `Bool` (passed or not) or a number (a score from 0 to 1).
+    fn check_eval(&mut self, e: &EvalDecl) {
+        let ret = match self.graphs.get(e.graph.name.as_str()) {
+            Some((_, sig)) => Some(sig.ret.clone()),
+            None => {
+                self.push(
+                    err("E0730", "an eval of an unknown graph", e.graph.span)
+                        .expected("a graph declared with `graph`")
+                        .observed(format!("`{}`", e.graph.name)),
+                );
+                None
+            }
+        };
+        if e.cases.is_none() {
+            self.push(
+                err("E0731", "an eval needs its cases", e.name.span)
+                    .expected("`cases \"file.jsonl\"`: one case per line, `{\"args\": {...}, \"expected\": ...}`"),
+            );
+        }
+        let Some(score) = &e.score else {
+            self.push(
+                err("E0731", "an eval needs a score", e.name.span)
+                    .expected("`score check`, with `def check(expected: E, answer: T) -> Bool`"),
+            );
+            return;
+        };
+        let Some(sig) = self.defs.get(score.name.as_str()) else {
+            self.push(
+                err("E0732", "an eval's score is a `def`", score.span)
+                    .expected("`def check(expected: E, answer: T) -> Bool`: pure, so a run graded again gets the same grade")
+                    .observed(format!("`{}`", score.name)),
+            );
+            return;
+        };
+        let grade = matches!(sig.ret, Ty::Bool | Ty::Float | Ty::Error) || is_number(&sig.ret);
+        if !matches!(sig.params.len(), 1 | 2) || !grade {
+            let observed = format!(
+                "`{}` takes {} value(s) and gives `{}`",
+                score.name,
+                sig.params.len(),
+                sig.ret
+            );
+            self.push(
+                err("E0732", "an eval's score takes the answer and grades it", score.span)
+                    .expected("`def check(answer: T) -> Bool` or `def check(expected: E, answer: T) -> Bool` (or a `Float` from 0 to 1)")
+                    .observed(observed),
+            );
+            return;
+        }
+        let (Some(ret), Some((name, ty))) = (ret, sig.params.last()) else {
+            return;
+        };
+        if !assignable(&ret, ty) {
+            self.push(
+                err(
+                    "E0733",
+                    "the score does not take what the graph answers",
+                    score.span,
+                )
+                .expected(format!(
+                    "`{name}` of type `{ret}`, what `{}` returns",
+                    e.graph.name
+                ))
+                .observed(format!("`{name}: {ty}`")),
+            );
+            return;
+        }
+        let Some((cases, _)) = &e.cases else {
+            return;
+        };
+        self.evals.push(ir::Eval {
+            name: e.name.name.clone(),
+            graph: e.graph.name.clone(),
+            cases: cases.clone(),
+            repeat: e.repeat.map_or(1, |(n, _)| n),
+            score: score.name.clone(),
+            expected: (sig.params.len() == 2).then(|| sig.params[0].1.to_string()),
+            answer: ty.to_string(),
+            grade: sig.ret.to_string(),
+            case_schema: String::new(),
+        });
     }
 
     fn model_call(&mut self, model: &str, e: &Expr, args: &[Arg], gc: &GraphCx) -> Typed {

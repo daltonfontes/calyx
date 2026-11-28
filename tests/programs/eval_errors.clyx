@@ -1,0 +1,35 @@
+# What `eval` refuses: an unknown graph, no cases or no score, a score
+# that is not a `def` or does not grade, and one that does not take what
+# the graph answers.
+
+type Answer:
+    text: Text
+
+def wrong_type(expected: Text, answer: Nat) -> Bool:
+    return answer > 0
+
+def no_grade(answer: Answer) -> Text:
+    return answer.text
+
+graph g(x: Text) -> Answer:
+    return Answer(text = x)
+
+eval a on missing:
+    cases "a.jsonl"
+    score no_grade
+
+eval b on g:
+    repeat 2
+
+eval c on g:
+    cases "c.jsonl"
+    score not_a_def
+
+eval d on g:
+    cases "d.jsonl"
+    score no_grade
+
+eval e on g:
+    cases "e.jsonl"
+    score wrong_type
+    repeat 0

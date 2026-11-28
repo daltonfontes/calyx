@@ -300,6 +300,31 @@ skill reembolsos:
 
 Um procedimento que um agente carrega quando precisa (revelação progressiva). Um agente com `skills [reembolsos, envios]` vê só o nome e a `description` de cada uma, na descrição de uma tool embutida, `load_skill(name)`; ao chamá-la, recebe o texto. O contexto do agente leva só o que ele usa, e cada procedimento fica num lugar, com dono, em vez de crescer no prompt de todos. O texto faz parte do programa (entra no hash e no `calyx build`), então é o mesmo em toda execução e retomada, sem entrada no diário; no trace, `skill reembolsos` (ou `: no such skill`, se o modelo pede uma que o agente não tem: a resposta é um erro que ele lê, não uma falha da execução). O compilador exige `description` e o texto (`E0698`), confere que as skills de um agente existem (`E0602`) e recusa um agente com skills e uma tool própria chamada `load_skill` (`E0698`).
 
+### 4.12 Avaliação (`eval`)
+
+```
+def acertou(expected: Category, answer: Triage) -> Bool:
+    return answer.category == expected and len(answer.summary) > 0
+
+eval triagem on triar:
+    cases "triagem.jsonl"
+    score acertou
+    repeat 3
+```
+
+O que o `calyx eval` roda: o grafo `triar` sobre cada caso do arquivo, e a nota de cada resposta. O exemplo está em [`examples/evals/`](../../examples/evals/triagem.clyx).
+
+- **Casos:** um por linha, em JSON: `{"args": {...}, "expected": ...}`, com os argumentos do grafo e o valor que a nota recebe como `expected`. `"name"` é opcional (sem ele, o caso é chamado pela linha). Linhas vazias e linhas que começam com `#` são ignoradas. O caminho é relativo ao arquivo do programa. **Antes de qualquer chamada**, o `calyx eval` confere cada linha contra os tipos dos parâmetros do grafo e de `expected`, e diz a linha de cada problema (saída 2).
+- **Nota:** um `def`, `(answer: T)` ou `(expected: E, answer: T)`, que dá `Bool` (passou ou não) ou um número de 0 a 1 (uma nota parcial; fora disso, é cortado). Pura, então a mesma resposta tem sempre a mesma nota. `T` recebe o que o grafo devolve.
+- **`repeat n`:** cada caso roda `n` vezes (1 se omitido), para ver a variação do modelo.
+- **O compilador confere:** o grafo existe (`E0730`); `cases` e `score` estão lá (`E0731`); a nota é um `def` com um ou dois parâmetros que dá `Bool` ou um número (`E0732`); ela recebe o tipo que o grafo devolve (`E0733`); `repeat` é um inteiro a partir de 1 (`E0306`).
+- **Fora do programa que roda:** um `eval` não entra na representação que o runtime recebe, nem no hash do programa. Mudar um eval, ou acrescentar um, não impede retomar as execuções que já existem.
+- **Cada caso é uma execução com diário** (a não ser com `--no-journal`): ela aparece no `calyx runs` e no Calyx Studio, e o relatório dá o id da primeira execução que falhou em cada caso, para rever com `calyx replay <id>`. A nota roda à parte, sem diário.
+- **Comparar modelos:** `--models lite,flash` roda todos os casos uma vez por modelo, com todo modelo do programa trocado por ele (um nome declarado com `model` vale pelo seu identificador; outro texto é o próprio identificador), e mostra uma tabela com nota, casos que passaram, chamadas, tokens, custo e tempo.
+- **No CI:** `--min 0.9` sai com 1 quando alguma nota fica abaixo de 0,9. `--json` dá o resultado inteiro (cada execução, a resposta, a nota e o erro).
+- Com `--fake-models`, as respostas são as do modelo falso: o eval confere a estrutura (os casos, os tipos, a nota), não a qualidade. Para isso, um modelo de verdade.
+- Os casos rodam um de cada vez. Um juiz feito por um modelo (uma nota que chama um LLM) ainda não existe: a nota é sempre pura.
+
 ## 5. O corpo de um grafo
 
 ### 5.1 Limites (D3)
@@ -786,6 +811,7 @@ Mensagens de erro estruturadas, com **esperado**, **observado** e **local**, par
 | `calyx check` | Verifica o programa (meta: até 1 s), sem gerar código. Com `--tools`, sobe o servidor MCP de cada tool (do `calyx.toml`) e confere a declaração contra o que ele diz (seção 11.2) |
 | `calyx build` | Gera um executável autocontido para um grafo: `calyx build arquivo.clyx [-o nome] [--graph g]`. É uma cópia do próprio `calyx` com o programa e o `calyx.toml` dentro (D35); não precisa de compilador C, nem de Calyx onde roda. Os parâmetros do grafo viram opções (`./nome --param valor`), e `./nome resume <id>`, `replay` e `runs` funcionam como no `calyx` |
 | `calyx run` | Executa um grafo: `calyx run arquivo.clyx --param valor` (listas e registros em JSON, ou `@arquivo.json`). Chamadas independentes rodam em paralelo; `--deterministic` roda uma por vez; `--budget` troca o orçamento |
+| `calyx eval` | Roda os `eval`s do programa e dá a nota de cada resposta (seção 4.12): `calyx eval arquivo.clyx [--eval nome] [--models m1,m2] [--min 0.9] [--json] [--fake-models]` |
 | `calyx fmt` | Formata o código |
 | `calyx resume` | Continua uma execução interrompida ou que falhou: `calyx resume <id>`. Chamadas já no diário não são feitas (nem pagas) de novo. `--budget` aumenta um orçamento esgotado; `--uncertain done\|done=<resposta>\|retry\|failed` diz o que aconteceu com chamadas `write once` de resultado incerto |
 | `calyx replay` | Reexecuta a partir de um diário, sem chamar modelos nem tools: `calyx replay <id>` |

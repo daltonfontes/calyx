@@ -36,9 +36,18 @@ static const char *IR =
     "\"value\":{\"k\":\"model\",\"model\":0,\"prompt\":0,\"args\":[{\"k\":\"item\"}]}}],"
     "\"output\":0}]}";
 
+/* The answer without what the run cost (`"stats"`, which a replay does
+ * not share: it calls nothing). */
+static char *answer_of(char *out) {
+    char *stats = out ? strstr(out, ",\"stats\":") : NULL;
+    if (stats) strcpy(stats, "}");
+    return out;
+}
+
 int main(void) {
     char *out = calyx_run(IR, "g", "{\"x\":\"oi\"}", NULL);
-    EXPECT(out && strcmp(out,
+    EXPECT(out && strstr(out, "\"stats\":{\"model_calls\":2,"), "what the run cost");
+    EXPECT(out && strcmp(answer_of(out),
                          "{\"ok\":[\"[resposta falsa para: Diga oi]\","
                          "\"[resposta falsa para: Diga mundo]\"]}") == 0,
            "fan-out over a list, in order");
@@ -64,7 +73,8 @@ int main(void) {
     char *first = calyx_run(IR, "g", "{\"x\":\"oi\"}", opts);
     snprintf(opts, sizeof opts, "{\"journal\":\"%s/run\",\"mode\":\"replay\"}", dir);
     char *again = calyx_run(IR, "g", "{\"x\":\"oi\"}", opts);
-    EXPECT(first && again && strcmp(first, again) == 0, "replay gives the same result");
+    EXPECT(first && again && strcmp(answer_of(first), answer_of(again)) == 0,
+           "replay gives the same result");
     calyx_run_free(first);
     calyx_run_free(again);
     /* A new run never overwrites an existing journal. */
