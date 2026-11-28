@@ -7,6 +7,13 @@ the binary of that version, which the installers keep (see
 [docs/operacao.md](docs/operacao.md), section 4). Every release, with its
 binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releases).
 
+## 0.32.0 (2026-11-28)
+
+- `calyx eval` runs cases at the same time: `--jobs N` (4 by default,
+  `--jobs 1` for one at a time). Each case, and its judge, runs in a
+  process of its own; the report keeps the cases' order and says both the
+  time of the runs added up and the time it took.
+
 ## 0.31.0 (2026-11-28)
 
 - `calyx eval --regrade`: grades the answers of an eval's last results

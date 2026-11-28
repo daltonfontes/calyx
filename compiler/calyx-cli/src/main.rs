@@ -54,7 +54,7 @@ commands:
       Independent calls run in parallel, up to the graph's `limits threads`
       (8 by default).
   eval <file.clyx> [--eval NAME] [--models M1,M2] [--fake-models] [--min SCORE]
-                  [--json] [--no-journal] [--regrade] [--config FILE]
+                  [--json] [--no-journal] [--regrade] [--jobs N] [--config FILE]
       Run the cases of the program's `eval`s and grade each answer with the
       eval's `score` (a `def`). Each case is a run with its journal: a case
       that fails names its run, to see in `replay` or `calyx studio`.
@@ -62,6 +62,7 @@ commands:
       an id), with every model of the program replaced by it, and compares.
       --min fails (exit 1) when a score is below it, e.g. `--min 0.9` in CI.
       --json prints the results as JSON.
+      --jobs runs N cases at once (4 by default), each in a process.
       Results are kept in .calyx/evals/<eval>/; --regrade grades the
       answers of the last ones again with the score as it is now, without
       running the cases (a judge is asked again).
@@ -199,6 +200,7 @@ fn main() -> ExitCode {
         Some("lsp") => lsp::lsp(&args[1..]),
         Some("studio") => studio::studio(&args[1..]),
         Some("eval") => eval::eval(&args[1..]),
+        Some(eval::WORKER) => eval::worker(),
         Some("worker") => worker(&args[1..]),
         Some("version" | "--version" | "-V") => {
             println!("calyx {}", env!("CARGO_PKG_VERSION"));
