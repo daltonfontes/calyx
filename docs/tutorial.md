@@ -256,5 +256,5 @@ output = 0.40
 - **In production:** the journal in PostgreSQL, `calyx worker` to finish
   what a crash left, telemetry, upgrades that keep runs: the
   [operations guide](operacao.md) (in Portuguese).
-- **Everything else:** the [spec](spec/calyx.md), with every check and
+- **Everything else:** the [spec](spec/calyx.en.md), with every check and
   every error code.
