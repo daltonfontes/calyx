@@ -96,7 +96,7 @@ fn registry() -> String {
     for (code, msgs) in &codes {
         let shown: Vec<String> = msgs
             .iter()
-            .map(|m| format!("{}", m.replace('|', "\\|").replace('`', "'")))
+            .map(|m| m.replace('|', "\\|").replace('`', "'"))
             .collect();
         let shown = if shown.is_empty() {
             "*(mensagem montada no código)*".to_owned()
