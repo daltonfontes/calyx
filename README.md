@@ -461,6 +461,7 @@ for code agents to per-user memory, debates and model routers, in
 
 ```
 - Calyx is a public beta (v0.37). Expect bugs and breaking changes before 1.0.
+- What stays stable from one version to the next (runs in progress, diagnostic codes, the tool contract) is in [docs/estabilidade.md](docs/estabilidade.md).
 - The spec, docs and examples are mostly in Portuguese; the paper is in English.
 - The guarantees rest on stated hypotheses: the service honours the idempotency
   key, and `verify` reads fresh state. Calyx cannot check a service that ignores

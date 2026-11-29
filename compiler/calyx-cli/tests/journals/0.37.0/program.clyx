@@ -1,0 +1,31 @@
+# A program whose run's journal is kept as written by Calyx 0.37.0: every
+# later version must replay it (compiler/calyx-cli/tests/versions.rs).
+
+model m = "fake"
+
+type Grade:
+    score: Nat
+    why: Text
+
+prompt echo(x: Text) -> Text:
+    """
+    Say {x}
+    """
+
+prompt grade(x: Text) -> Grade:
+    """
+    Grade {x}
+    """
+
+def twice(n: Nat) -> Nat:
+    return n * 2
+
+graph g(items: List[Text], n: Nat) -> Text:
+    answers = for each i in items: m(echo(i))
+    graded = m(grade(answers[0]))
+    risky = try:
+        items[9]
+    missing = match risky:
+        case Ok(v): v
+        case Failed(e): "none"
+    return "{len(answers)} {twice(n)} {graded.score} {missing} {answers[1]}"

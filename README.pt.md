@@ -427,6 +427,7 @@ modelos, em [`examples/`](examples).
 
 ```
 - A Calyx é uma beta pública (v0.37). Espere bugs e mudanças incompatíveis antes da 1.0.
+- O que fica estável de uma versão para outra (execuções em andamento, códigos de erro, o contrato com as tools) está em [docs/estabilidade.md](docs/estabilidade.md).
 - As mensagens do compilador e os nomes da linguagem são em inglês.
 - As garantias dependem de hipóteses declaradas: o serviço respeita a chave
   de idempotência, e o `verify` lê o estado atual. A Calyx não tem como

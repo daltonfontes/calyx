@@ -28,13 +28,21 @@ const PINNED: &str = "tests/program_hashes.txt";
 /// it in the release notes (docs/operacao.md, "Atualizar").
 #[test]
 fn the_examples_compile_to_the_programs_older_versions_did() {
-    let mut examples: Vec<PathBuf> = ["examples", "tests/programs"]
-        .iter()
-        .flat_map(|d| std::fs::read_dir(root().join(d)).unwrap())
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "clyx"))
-        .collect();
+    // Every example, in every folder of examples/ (evals, the tutorial, the
+    // README's), and every test program.
+    fn clyx(dir: &Path, out: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
+            let p = e.path();
+            if p.is_dir() {
+                clyx(&p, out);
+            } else if p.extension().is_some_and(|x| x == "clyx") {
+                out.push(p);
+            }
+        }
+    }
+    let mut examples = Vec::new();
+    clyx(&root().join("examples"), &mut examples);
+    clyx(&root().join("tests/programs"), &mut examples);
     examples.sort();
     let mut now = String::new();
     for p in &examples {
@@ -71,6 +79,68 @@ fn the_examples_compile_to_the_programs_older_versions_did() {
         "these examples now compile to another program, so runs of them started by the \
          previous version cannot be resumed by this one: {changed:?} (see this test's comment)"
     );
+}
+
+/// Journals as earlier versions wrote them, kept in `tests/journals/<version>/`
+/// (the program, and its run's directory): every later version replays each
+/// one to the answer it recorded. A change to the journal's format, or to
+/// what the program compiles to, that would leave the runs of an earlier
+/// version unreadable fails here. To add one at a release: run the program
+/// there, and copy it with its run (`.calyx/runs/<id>/`) as `program.clyx`
+/// and `run/`.
+#[test]
+fn journals_of_earlier_versions_replay() {
+    let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/journals");
+    let mut versions: Vec<PathBuf> = std::fs::read_dir(&kept)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .collect();
+    versions.sort();
+    assert!(!versions.is_empty(), "no kept journals");
+    for v in versions {
+        let name = v.file_name().unwrap().to_string_lossy().into_owned();
+        let d = dir(&format!("journal-{name}"));
+        let id = format!("kept-{name}");
+        let run = d.0.join(".calyx/runs").join(&id);
+        std::fs::create_dir_all(run.join("blobs")).unwrap();
+        let program = d.0.join("program.clyx");
+        std::fs::copy(v.join("program.clyx"), &program).unwrap();
+        for e in std::fs::read_dir(v.join("run/blobs"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            std::fs::copy(e.path(), run.join("blobs").join(e.file_name())).unwrap();
+        }
+        // The journal names its program where it was: here, it is moved.
+        let journal = std::fs::read_to_string(v.join("run/journal.jsonl")).unwrap();
+        let mut lines = journal.lines();
+        let mut header: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+        header["program"] = serde_json::json!(program.canonicalize().unwrap());
+        let mut moved = format!("{header}\n");
+        let mut answer = serde_json::Value::Null;
+        for l in lines {
+            let e: serde_json::Value = serde_json::from_str(l).unwrap();
+            if e["type"] == "end" {
+                answer = e["ok"].clone();
+            }
+            moved.push_str(l);
+            moved.push('\n');
+        }
+        std::fs::write(run.join("journal.jsonl"), moved).unwrap();
+        let out = calyx(&d.0, None, &["replay", &id, "--quiet"]);
+        assert!(
+            out.status.success(),
+            "the run kept from {name} no longer replays: {}",
+            text(&out.stderr)
+        );
+        assert_eq!(
+            text(&out.stdout).trim(),
+            answer.as_str().unwrap_or_default(),
+            "the run kept from {name} replays to another answer"
+        );
+    }
 }
 
 /// An IR field that is `null` does not count: a version that adds one
