@@ -99,6 +99,5 @@ O que um servidor MCP recebe e devolve para funcionar com a Calyx:
 ## O que falta para a 1.0
 
 - Validar com modelos de verdade ([roteiro](evaluation/modelos-reais.md)).
-- A spec e o tutorial também em inglês.
 - Guardar um diário de cada release em `tests/journals/` (o primeiro é o
   da 0.37.0).

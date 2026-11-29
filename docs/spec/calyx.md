@@ -1,4 +1,6 @@
-# Especificação da Calyx (rascunho v0)
+# Especificação da Calyx
+
+*In English: [calyx.en.md](calyx.en.md).*
 
 **Status:** a especificação da linguagem como implementada (v0.37), a partir das 34 decisões de [`docs/discovery/03-decisoes.md`](../discovery/03-decisoes.md). O que ainda não está implementado está marcado no texto (*ainda não implementado*); o que foi entrando em cada versão está no [CHANGELOG](../../CHANGELOG.md) e no [roadmap](../roadmap.md).
 
