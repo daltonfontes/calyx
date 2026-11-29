@@ -2461,6 +2461,61 @@ static int is_space(int ch) {
  * `min`, `max`, `sort`, `reverse`, and the two a program writes as syntax: `{}` for `{k: v, ...}`
  * (keys and values in turn) and `[]` for `m[k]`.
  */
+/* ----- dates ---------------------------------------------------------------
+ * A `Date` is its text, `YYYY-MM-DD` (so it sorts and compares as text). The
+ * arithmetic counts days since 1970-01-01 in the proleptic Gregorian
+ * calendar (H. Hinnant's algorithms). */
+
+static long days_from_civil(long y, long m, long d) {
+    y -= m <= 2;
+    long era = (y >= 0 ? y : y - 399) / 400;
+    long yoe = y - era * 400;
+    long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+static void civil_from_days(long z, long *y, long *m, long *d) {
+    z += 719468;
+    long era = (z >= 0 ? z : z - 146096) / 146097;
+    long doe = z - era * 146097;
+    long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    long mp = (5 * doy + 2) / 153;
+    *d = doy - (153 * mp + 2) / 5 + 1;
+    *m = mp + (mp < 10 ? 3 : -9);
+    *y = yoe + era * 400 + (*m <= 2);
+}
+
+/* `YYYY-MM-DD`, or the start of an ISO date and time (`...T10:00:00Z`): its
+ * day number. 0 when it is not a date that exists. */
+static int parse_date(const char *s, size_t len, long *days) {
+    if (len < 10 || (len > 10 && s[10] != 'T' && s[10] != ' ')) return 0;
+    for (int i = 0; i < 10; i++) {
+        if (i == 4 || i == 7) {
+            if (s[i] != '-') return 0;
+        } else if (s[i] < '0' || s[i] > '9') {
+            return 0;
+        }
+    }
+    long y = strtol(s, NULL, 10), m = (s[5] - '0') * 10 + (s[6] - '0'),
+         d = (s[8] - '0') * 10 + (s[9] - '0');
+    static const int month_days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (m < 1 || m > 12 || d < 1) return 0;
+    int leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    if (d > month_days[m - 1] + (m == 2 && leap)) return 0;
+    *days = days_from_civil(y, m, d);
+    return 1;
+}
+
+static cx_value *date_value(cx_arena *a, long days) {
+    long y, m, d;
+    civil_from_days(days, &y, &m, &d);
+    char out[64]; /* room for any `long`, though years stay small */
+    snprintf(out, sizeof out, "%04ld-%02ld-%02ld", y, m, d);
+    return cx_cstr(a, out);
+}
+
 static cx_value *builtin(ctx *c, cx_value *e) {
     cx_arena *a = &c->w->arena;
     const char *name = cx_get_str(e, "name", "");
@@ -2628,6 +2683,27 @@ static cx_value *builtin(ctx *c, cx_value *e) {
         }
     }
     if (strcmp(name, "abs") == 0 && x->kind == CX_NUM) return cx_num(a, fabs(x->u.num));
+    {
+        int is_date = strcmp(name, "date") == 0, add = strcmp(name, "add_days") == 0,
+            between = strcmp(name, "days_between") == 0, week = strcmp(name, "weekday") == 0;
+        if (is_date || add || between || week) {
+            long d0 = 0, d1 = 0;
+            if (x->kind != CX_STR || !parse_date(x->u.str.s, x->u.str.len, &d0))
+                return failf(c, "`%.40s` is not a date (`YYYY-MM-DD`)",
+                             x->kind == CX_STR ? x->u.str.s : "?");
+            if (is_date) return date_value(a, d0);
+            if (week) return cx_num(a, (double)(((d0 % 7) + 7 + 3) % 7 + 1));
+            if (add) {
+                if (n != 2 || v[1]->kind != CX_NUM || v[1]->u.num != floor(v[1]->u.num) ||
+                    fabs(v[1]->u.num) > 3e6)
+                    return failf(c, "`add_days` takes a whole number of days");
+                return date_value(a, d0 + (long)v[1]->u.num);
+            }
+            if (n != 2 || v[1]->kind != CX_STR || !parse_date(v[1]->u.str.s, v[1]->u.str.len, &d1))
+                return failf(c, "`days_between` takes two dates (`YYYY-MM-DD`)");
+            return cx_num(a, (double)(d1 - d0));
+        }
+    }
     if (strcmp(name, "min") == 0 || strcmp(name, "max") == 0) {
         /* One list, or the values themselves. */
         cx_value **items = v;

@@ -1,0 +1,14 @@
+# Dates: read from text, moved by days, counted, compared. Pure, so "today"
+# is a parameter: the same run gives the same answer when it resumes.
+
+type Order:
+    id: Text
+    delivered: Date
+
+def refundable(o: Order, today: Date) -> Bool:
+    return days_between(o.delivered, today) <= 30 and weekday(today) <= 5
+
+graph g(o: Order, today: Date) -> Text:
+    until = add_days(o.delivered, 30)
+    ok = refundable(o, today)
+    return "{o.id}: until {until}, {ok}, first {min(today, o.delivered)}"

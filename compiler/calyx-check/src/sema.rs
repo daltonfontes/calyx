@@ -149,6 +149,19 @@ const BUILTINS: &[(&str, &str)] = &[
         "`map[key]`: the value of a key in a map; `list[n]`: the item at position `n`, from 0",
     ),
     ("take", "`take(list, n)`: the first `n` items"),
+    (
+        "date",
+        "`date(\"2026-11-29\")`: a date, from `YYYY-MM-DD` (a failure otherwise)",
+    ),
+    (
+        "add_days",
+        "`add_days(date, n)`: the date `n` days later (or earlier)",
+    ),
+    (
+        "days_between",
+        "`days_between(a, b)`: how many days from `a` to `b`",
+    ),
+    ("weekday", "`weekday(date)`: 1 for Monday to 7 for Sunday"),
     ("sum", "`sum(list)` of numbers or money"),
     ("join", "`join(list_of_texts, separator)`"),
     ("lower", "`lower(text)`"),
@@ -1610,6 +1623,11 @@ impl<'p> Cx<'_, 'p> {
             ("sort", [l @ Ty::List(t, _)]) if ordered(t) => Some(l.clone()),
             ("reverse", [l @ Ty::List(..)]) => Some(l.clone()),
             ("sort" | "reverse", [Ty::Error]) => Some(Ty::Error),
+            // Dates: pure, so no "today" (pass it as a parameter).
+            ("date", [Ty::Text | Ty::Error]) => Some(Ty::Date),
+            ("add_days", [Ty::Date | Ty::Error, n]) if int(n) => Some(Ty::Date),
+            ("days_between", [Ty::Date | Ty::Error, Ty::Date | Ty::Error]) => Some(Ty::Int),
+            ("weekday", [Ty::Date | Ty::Error]) => Some(Ty::Nat),
             _ => None,
         };
         let ty = ty.unwrap_or_else(|| {
@@ -5294,7 +5312,11 @@ fn collect_refs(e: &Expr, bound: Option<&str>, index: &HashMap<&str, usize>, out
 
 /// What `min`, `max` and `sort` compare: numbers, money, durations, texts.
 fn ordered(t: &Ty) -> bool {
-    is_number(t) || matches!(t, Ty::Money | Ty::Duration | Ty::Text | Ty::Error)
+    is_number(t)
+        || matches!(
+            t,
+            Ty::Money | Ty::Duration | Ty::Text | Ty::Date | Ty::Error
+        )
 }
 
 /// A literal's type as a value's: `1` is an `Int`.

@@ -318,3 +318,41 @@ graph g(xs: List[Int], t: Text) -> Out:
         })
     );
 }
+
+#[test]
+fn dates_are_read_moved_compared_and_counted() {
+    let src = r#"
+type Out:
+    due: Date
+    days: Int
+    back: Int
+    week: Nat
+    late: Bool
+    leap: Date
+    new_year: Date
+    sorted: List[Date]
+    first: Date
+
+graph g(delivered: Date, today: Date) -> Out:
+    due = add_days(delivered, 30)
+    return Out(due = due, days = days_between(delivered, today), back = days_between(today, delivered), week = weekday(today), late = today > due, leap = date("2024-02-29T10:00:00Z"), new_year = add_days(date("2024-12-31"), 1), sorted = sort([today, delivered]), first = min(today, delivered))
+"#;
+    assert_eq!(
+        eval(
+            src,
+            json!({"delivered": "2026-11-01", "today": "2026-11-29"})
+        ),
+        json!({
+            "due": "2026-12-01", "days": 28, "back": -28, "week": 7, "late": false,
+            "leap": "2024-02-29", "new_year": "2025-01-01",
+            "sorted": ["2026-11-01", "2026-11-29"], "first": "2026-11-01",
+        })
+    );
+    // A day that does not exist is a failure, which `try` catches.
+    for bad in ["2026-02-30", "2025-02-29", "2026-13-01", "29/11/2026", ""] {
+        let src = format!(
+            "graph g() -> Text:\n    x = try:\n        date(\"{bad}\")\n    return match x:\n        case Ok(d): \"{{d}}\"\n        case Failed(e): \"no\"\n"
+        );
+        assert_eq!(eval(&src, json!({})), json!("no"), "{bad}");
+    }
+}
