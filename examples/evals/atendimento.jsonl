@@ -1,0 +1,24 @@
+# Dúvidas: perguntas sobre prazo, troca, pagamento, conta.
+{"name": "prazo", "args": {"mensagem": "Qual o prazo de entrega para Recife?"}, "expected": "Duvida"}
+{"name": "trocar endereço", "args": {"mensagem": "Como troco o endereço de entrega do meu pedido?"}, "expected": "Duvida"}
+{"name": "formas de pagamento", "args": {"mensagem": "Vocês aceitam Pix ou só cartão?"}, "expected": "Duvida"}
+{"name": "nota fiscal", "args": {"mensagem": "Onde eu encontro a nota fiscal da minha compra?"}, "expected": "Duvida"}
+{"name": "como devolver", "args": {"mensagem": "Se eu não gostar da cor, como funciona a devolução?"}, "expected": "Duvida"}
+{"name": "rastreio", "args": {"mensagem": "Meu pedido já saiu? Tem código de rastreio?"}, "expected": "Duvida"}
+{"name": "cupom", "args": {"mensagem": "O cupom PRIMEIRA10 vale para itens em promoção?"}, "expected": "Duvida"}
+# Reembolsos: pedem o dinheiro de volta, de jeitos diferentes.
+{"name": "quebrado", "args": {"mensagem": "Chegou quebrado, quero o dinheiro de volta."}, "expected": "Reembolso"}
+{"name": "cobrado duas vezes", "args": {"mensagem": "Fui cobrado duas vezes pelo mesmo pedido, preciso que estornem uma."}, "expected": "Reembolso"}
+{"name": "desistência", "args": {"mensagem": "Desisti da compra antes de receber. Quero cancelar e ser reembolsado."}, "expected": "Reembolso"}
+{"name": "item faltando", "args": {"mensagem": "Veio só uma das duas camisetas. Devolvam o valor da que faltou."}, "expected": "Reembolso"}
+{"name": "estorno educado", "args": {"mensagem": "Boa tarde! Poderiam por gentileza fazer o estorno do pedido A100? Obrigada."}, "expected": "Reembolso"}
+# Reclamações: insatisfação sem pedir dinheiro.
+{"name": "atraso irritado", "args": {"mensagem": "Já é a terceira vez que atrasa. Péssimo serviço."}, "expected": "Reclamacao"}
+{"name": "atendente grosso", "args": {"mensagem": "O atendente do chat foi muito grosseiro comigo ontem."}, "expected": "Reclamacao"}
+{"name": "embalagem", "args": {"mensagem": "A embalagem veio toda amassada, que descaso com o cliente."}, "expected": "Reclamacao"}
+{"name": "site lento", "args": {"mensagem": "O site de vocês trava toda vez que tento finalizar a compra."}, "expected": "Reclamacao"}
+# Ambíguas: o que decide é o pedido, não o tom. (Um elogio fica de fora:
+# `Intent` não tem um caso para ele, e qualquer resposta estaria errada.)
+{"name": "bravo mas pede reembolso", "args": {"mensagem": "Um absurdo esse produto! Não funciona. Quero meu dinheiro de volta AGORA."}, "expected": "Reembolso"}
+{"name": "reclama e pergunta", "args": {"mensagem": "Demorou demais. Aliás, qual o prazo para devolução?"}, "expected": "Duvida"}
+{"name": "pergunta sobre reembolso", "args": {"mensagem": "Em quantos dias o reembolso cai no cartão?"}, "expected": "Duvida"}

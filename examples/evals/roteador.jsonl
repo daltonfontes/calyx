@@ -1,0 +1,18 @@
+{"name": "cobrança dupla", "args": {"ticket": "Fui cobrado duas vezes no cartão este mês"}, "expected": "Billing"}
+{"name": "boleto", "args": {"ticket": "Paguei o boleto ontem e o sistema ainda mostra em aberto"}, "expected": "Billing"}
+{"name": "plano", "args": {"ticket": "Quero mudar do plano anual para o mensal, como fica o valor?"}, "expected": "Billing"}
+{"name": "nota fiscal errada", "args": {"ticket": "A nota fiscal saiu com o CNPJ errado"}, "expected": "Billing"}
+{"name": "app fecha", "args": {"ticket": "O aplicativo fecha sozinho quando abro o carrinho"}, "expected": "Bug"}
+{"name": "botão", "args": {"ticket": "O botão de finalizar compra não faz nada no Firefox"}, "expected": "Bug"}
+{"name": "erro 500", "args": {"ticket": "Aparece erro 500 quando tento exportar o relatório"}, "expected": "Bug"}
+{"name": "notificação", "args": {"ticket": "Recebo a mesma notificação três vezes seguidas"}, "expected": "Bug"}
+{"name": "senha", "args": {"ticket": "Não consigo entrar, esqueci a senha e o e-mail de recuperação não chega"}, "expected": "Account"}
+{"name": "trocar e-mail", "args": {"ticket": "Como troco o e-mail cadastrado na minha conta?"}, "expected": "Account"}
+{"name": "excluir conta", "args": {"ticket": "Quero apagar minha conta e todos os meus dados"}, "expected": "Account"}
+{"name": "dois fatores", "args": {"ticket": "Perdi o celular e não consigo passar da verificação em duas etapas"}, "expected": "Account"}
+{"name": "elogio", "args": {"ticket": "Só queria dizer que adorei o atendimento de vocês"}, "expected": "Other"}
+{"name": "parceria", "args": {"ticket": "Vocês fazem parcerias com influenciadores?"}, "expected": "Other"}
+{"name": "vaga", "args": {"ticket": "Tem vaga de emprego na empresa?"}, "expected": "Other"}
+# Ambíguos: duas categorias possíveis; vale a principal.
+{"name": "cobrado por bug", "args": {"ticket": "Um erro no app me cobrou um produto que eu tinha removido do carrinho"}, "expected": "Billing"}
+{"name": "conta bloqueada por pagamento", "args": {"ticket": "Minha conta foi bloqueada depois que o cartão recusou"}, "expected": "Account"}

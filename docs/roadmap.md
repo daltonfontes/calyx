@@ -52,7 +52,7 @@ Cada marco termina com algo que roda e com uma medida ligada a uma pergunta de p
 | M13 | ✅ Concluído (0.22–0.28, 0.34): a camada pura cresce. Interpolação com qualquer expressão pura, `if` em linha, funções embutidas de texto, números e listas (`split`, `replace`, `round`, `min`, `max`, `sort`...), fatias `x[a:b]`, números no texto na forma mais curta; `in` em `requires` |
 | M14 | ✅ Concluído (0.29–0.32): avaliação de agentes. `eval` com casos em JSONL e nota por `def` ou por um grafo juiz; `calyx eval` com comparação de modelos, `--min` para o CI, `--regrade` sem chamar o agente de novo e `--jobs` |
 | M15 | ✅ Concluído (0.36): módulos. `import "arquivo.clyx"`, cada arquivo uma vez, erros com o arquivo onde estão, `calyx build` levando todos |
-| M16 | Próximo: validação com modelos de verdade (os evals dos exemplos principais, com números publicados) e um caso de ponta a ponta usado fora do projeto. Depois, conforme os casos pedirem: `import` seletivo, mais funções na camada pura (datas, JSON), precondições vindas de um LLM, o limite `memory` |
+| M16 | Em andamento: validação com modelos de verdade. Os evals dos exemplos principais estão prontos ([roteiro](evaluation/modelos-reais.md)); faltam os números, com uma chave de API e um caso de ponta a ponta usado fora do projeto. Depois, conforme os casos pedirem: `import` seletivo, mais funções na camada pura (datas, JSON), precondições vindas de um LLM, o limite `memory` |
 
 O detalhe de cada versão está no [CHANGELOG](../CHANGELOG.md).
 
