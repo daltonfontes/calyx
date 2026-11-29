@@ -307,6 +307,10 @@ const BUILTINS: &[&str] = &[
     "max",
     "sort",
     "reverse",
+    "date",
+    "add_days",
+    "days_between",
+    "weekday",
 ];
 
 /// The names `stmts` give values to, including inside `if`s.

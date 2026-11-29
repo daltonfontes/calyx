@@ -1594,6 +1594,24 @@ fn parse_budget(raw: &str) -> Result<f64, String> {
 fn parse_arg(ty: &str, raw: &str) -> Result<serde_json::Value, String> {
     match ty {
         "Text" => Ok(serde_json::Value::String(raw.to_owned())),
+        // `2026-11-29`, as written (the runtime's `date(...)` checks the
+        // day exists).
+        "Date" => {
+            let b = raw.as_bytes();
+            let ok = b.len() == 10
+                && b.iter().enumerate().all(|(i, c)| {
+                    if i == 4 || i == 7 {
+                        *c == b'-'
+                    } else {
+                        c.is_ascii_digit()
+                    }
+                });
+            if ok {
+                Ok(serde_json::Value::String(raw.to_owned()))
+            } else {
+                Err(format!("expected a `Date` as YYYY-MM-DD, got `{raw}`"))
+            }
+        }
         "Nat" | "Int" => raw
             .parse::<i64>()
             .ok()

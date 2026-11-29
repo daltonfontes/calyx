@@ -1,0 +1,8 @@
+# What the date functions refuse.
+
+graph g(d: Date, n: Float) -> Bool:
+    a = date(3)
+    b = add_days(d, n)
+    c = days_between(d, "2026-01-01")
+    e = weekday("2026-01-01")
+    return true

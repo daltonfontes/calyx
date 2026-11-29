@@ -7,6 +7,22 @@ the binary of that version, which the installers keep (see
 [docs/operacao.md](docs/operacao.md), section 4). Every release, with its
 binaries, is on the [releases page](https://github.com/daltonfontes/calyx/releases).
 
+## 0.37.0 (2026-11-29)
+
+- Dates in the pure layer. A `Date` is its `YYYY-MM-DD` text, so `<`,
+  `min`, `max` and `sort` order dates. `date("2026-11-29")` reads one (or
+  the start of an ISO date and time); a day that does not exist is a
+  failure that `try` catches. `add_days(d, n)`, `days_between(a, b)` and
+  `weekday(d)` (1 for Monday to 7). There is no `today()`: the pure layer
+  gives the same answer on every run and resume, so today comes in as a
+  parameter. Wrong arguments are `E0662`.
+- `calyx run --param 2026-11-29` takes a `Date` parameter as written,
+  checking its form, instead of reading it as JSON.
+- Two evals for the main examples, `examples/evals/atendimento.clyx` (the
+  customer-service triage) and `examples/evals/roteador.clyx` (the model
+  router), and [docs/evaluation/modelos-reais.md](docs/evaluation/modelos-reais.md):
+  how to run them with an API key.
+
 ## 0.36.0 (2026-11-28)
 
 - Modules: `import "file.clyx"` puts another file's declarations in the

@@ -1,0 +1,19 @@
+error[E0662]: `date` does not take these arguments
+- expected : `date("2026-11-29")`: a date, from `YYYY-MM-DD` (a failure otherwise)
+- observed : (`Int`)
+Location: dates_errors.clyx:4:9
+
+error[E0662]: `add_days` does not take these arguments
+- expected : `add_days(date, n)`: the date `n` days later (or earlier)
+- observed : (`Date`, `Float`)
+Location: dates_errors.clyx:5:9
+
+error[E0662]: `days_between` does not take these arguments
+- expected : `days_between(a, b)`: how many days from `a` to `b`
+- observed : (`Date`, `Text`)
+Location: dates_errors.clyx:6:9
+
+error[E0662]: `weekday` does not take these arguments
+- expected : `weekday(date)`: 1 for Monday to 7 for Sunday
+- observed : (`Text`)
+Location: dates_errors.clyx:7:9

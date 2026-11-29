@@ -1,0 +1,5 @@
+graph g(o: Order, today: Date) -> Text [pure]
+  %0 until: Date = pure [pure]
+  %1 ok: Bool = pure [pure]
+  %2 return: Text = pure [pure] <- %0 %1
+  return %2
