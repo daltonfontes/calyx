@@ -1,0 +1,23 @@
+# Avaliação da triagem do atendimento (`examples/atendimento.clyx`).
+#
+# A triagem decide o caminho de cada mensagem: um agente que responde
+# dúvidas, um reembolso que paga, ou uma resposta a uma reclamação. Um erro
+# aqui manda o cliente para o caminho errado, então ela é medida sozinha,
+# com o mesmo modelo e o mesmo prompt do atendimento (importados, não
+# copiados). Os casos têm mensagens claras e ambíguas, curtas e longas.
+#
+#   calyx eval examples/evals/atendimento.clyx --fake-models          # a estrutura
+#   calyx eval examples/evals/atendimento.clyx --models rapido,bom    # com chave
+
+import "../atendimento.clyx"
+
+graph triar(mensagem: Text) -> Intent:
+    return rapido(classificar(mensagem))
+
+def acertou(expected: Intent, answer: Intent) -> Bool:
+    return answer == expected
+
+eval triagem on triar:
+    cases "atendimento.jsonl"
+    score acertou
+    repeat 3

@@ -1,0 +1,24 @@
+# Avaliação do roteador de modelos (`examples/router.clyx`).
+#
+# O roteador tenta o modelo barato e só chama o caro quando a resposta não
+# passa na verificação. Duas perguntas: ele acerta a categoria? E quanto
+# custa, comparado a usar só um modelo? `--models lite,flash` roda os casos
+# com todos os modelos trocados por um só, para comparar com o roteador
+# (rodado sem `--models`).
+#
+#   calyx eval examples/evals/roteador.clyx --fake-models
+#   calyx eval examples/evals/roteador.clyx                   # o roteador, com chave
+#   calyx eval examples/evals/roteador.clyx --models lite,flash
+
+import "../router.clyx"
+
+graph categoria(ticket: Text) -> Category:
+    t = triager(triage(ticket))
+    return t.category
+
+def acertou(expected: Category, answer: Category) -> Bool:
+    return answer == expected
+
+eval categorias on categoria:
+    cases "roteador.jsonl"
+    score acertou
