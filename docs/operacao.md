@@ -106,6 +106,8 @@ Uma execução que caiu no meio, com o diário em arquivo, não é retomada sozi
 
 ## 4. Atualizar a versão da Calyx
 
+O que cada versão promete manter (execuções, códigos de erro, contrato com as tools) está em [estabilidade.md](estabilidade.md).
+
 **A regra (D23):** uma execução termina na versão em que começou. Uma versão nova retoma a execução de uma anterior quando compila o programa dela para o mesmo programa. Quando compila diferente, a execução vai para o binário da versão que a começou.
 
 Como funciona:
