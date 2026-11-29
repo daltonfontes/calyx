@@ -1,6 +1,6 @@
 # Especificação da Calyx (rascunho v0)
 
-**Status:** rascunho consolidado ao fim do discovery. Reúne as 34 decisões de [`docs/discovery/03-decisoes.md`](../discovery/03-decisoes.md) num lugar só. Onde a sintaxe ainda é provisória, isso está indicado. O que o compilador já verifica hoje está no [roadmap](../roadmap.md).
+**Status:** a especificação da linguagem como implementada (v0.36), a partir das 34 decisões de [`docs/discovery/03-decisoes.md`](../discovery/03-decisoes.md). O que ainda não está implementado está marcado no texto (*ainda não implementado*); o que foi entrando em cada versão está no [CHANGELOG](../../CHANGELOG.md) e no [roadmap](../roadmap.md).
 
 A Calyx é uma linguagem para programar agentes de IA como **grafos**. O programador escreve o grafo; o compilador verifica as garantias; o runtime extrai a concorrência, recupera falhas e registra tudo.
 
@@ -48,7 +48,7 @@ graph research(topic: Text) -> List[Text]:
     return findings
 ```
 
-Exemplos completos: [`examples/research.clyx`](../../examples/research.clyx) (verificado hoje pelo compilador), [`examples/teste.clyx`](../../examples/teste.clyx) e [`examples/workflows/`](../../examples/workflows/) (usam construções dos próximos marcos).
+Exemplos completos: tudo em [`examples/`](../../examples/) passa pelo compilador (o teste `examples_check` confere), como [`examples/research.clyx`](../../examples/research.clyx) e [`examples/atendimento.clyx`](../../examples/atendimento.clyx). Os esboços da fase de descoberta, com a sintaxe ainda provisória, ficaram em [`docs/discovery/esbocos/`](../discovery/esbocos/).
 
 ---
 
