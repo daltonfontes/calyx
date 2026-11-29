@@ -34,26 +34,11 @@ fn display_name(path: &Path) -> String {
         .replace('\\', "/")
 }
 
-/// Examples that use only supported constructs and must pass the full check.
-/// The others use constructs from later milestones and are only lexed.
-const FULLY_CHECKED: &[&str] = &[
-    "examples/research.clyx",
-    "examples/agent.clyx",
-    "examples/refund.clyx",
-    "examples/fix.clyx",
-    "examples/memory.clyx",
-    "examples/approval.clyx",
-    "examples/debate.clyx",
-    "examples/race.clyx",
-    "examples/router.clyx",
-    "examples/saga.clyx",
-    "examples/politicas.clyx",
-    "examples/revisor.clyx",
-    "examples/team.clyx",
-    "examples/tutorial/1_lookup.clyx",
-    "examples/tutorial/2_agent.clyx",
-    "examples/tutorial/3_refund.clyx",
-    "examples/tutorial/4_many.clyx",
+/// Examples that are wrong on purpose: they must have errors.
+const MEANT_TO_FAIL: &[&str] = &[
+    // The README's unsafe refund: what `calyx check` refuses (and the CI
+    // checks that it does).
+    "examples/readme/refund_unsafe.clyx",
 ];
 
 #[test]
@@ -93,19 +78,36 @@ fn programs_match_expected_diagnostics_and_ir() {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
+/// Every example checks, as a user's program would (imports included),
+/// with no error and no warning: none is a sketch of syntax to come.
 #[test]
-fn examples_are_valid() {
+fn examples_check() {
     let mut files = Vec::new();
     clyx_files(&repo_root().join("examples"), &mut files);
     assert!(!files.is_empty(), "no examples found");
     for path in files {
         let name = display_name(&path);
-        let text = fs::read_to_string(&path).unwrap();
-        let report = if FULLY_CHECKED.contains(&name.as_str()) {
-            calyx_check::check(&name, &text)
+        let text = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+        let report = calyx_check::check_file(&name, &path, &text, None);
+        if MEANT_TO_FAIL.contains(&name.as_str()) {
+            assert!(report.has_errors(), "{name} should not pass");
         } else {
-            calyx_check::lex_only(&name, &text)
-        };
+            assert!(report.diagnostics.is_empty(), "{}", report.render());
+        }
+    }
+}
+
+/// The discovery's sketches (`docs/discovery/esbocos/`) keep the syntax of
+/// their time: lexically valid, not checked.
+#[test]
+fn sketches_are_valid_tokens() {
+    let mut files = Vec::new();
+    clyx_files(&repo_root().join("docs/discovery/esbocos"), &mut files);
+    assert!(!files.is_empty(), "no sketches found");
+    for path in files {
+        let name = display_name(&path);
+        let text = fs::read_to_string(&path).unwrap();
+        let report = calyx_check::lex_only(&name, &text);
         assert!(report.diagnostics.is_empty(), "{}", report.render());
     }
 }

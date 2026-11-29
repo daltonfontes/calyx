@@ -38,15 +38,15 @@ O que **não** muda é o comportamento funcional: cada nome é atribuído uma ve
 
 | Arquivo | O que testa |
 |---|---|
-| [`examples/teste.clyx`](../../examples/teste.clyx) | Exemplo base: tools com efeito, prompts, fan-out com agente, laço de revisão, ordem entre efeitos |
-| [`w1_pesquisa_recursiva.clyx`](../../examples/workflows/w1_pesquisa_recursiva.clyx) | Recursão com `decreases`, fan-out aninhado |
-| [`w2_agente_de_codigo.clyx`](../../examples/workflows/w2_agente_de_codigo.clyx) | Sandbox como recurso afim, `effect sandbox`, compactação |
-| [`w3_reembolso.clyx`](../../examples/workflows/w3_reembolso.clyx) | `receive ... timeout`, mensagens, `write once` com `pause` |
-| [`w4_debate.clyx`](../../examples/workflows/w4_debate.clyx) | `rounds` com barreira, uma `Conversation` por agente |
-| [`w5_lote.clyx`](../../examples/workflows/w5_lote.clyx) | `try` e falha como valor, funções puras (`def`), limites de taxa |
-| [`w6_memoria.clyx`](../../examples/workflows/w6_memoria.clyx) | `entity` com chave, `ask` / `send`, `respond` antecipado |
-| [`w7_planejar_executar.clyx`](../../examples/workflows/w7_planejar_executar.clyx) | Plano gerado como `Graph[...]` tipado, `run` com verificação |
-| [`w8_corrida.clyx`](../../examples/workflows/w8_corrida.clyx) | `race ... first where`, `fork` de sandbox |
+| [`teste.clyx`](esbocos/teste.clyx) | Exemplo base: tools com efeito, prompts, fan-out com agente, laço de revisão, ordem entre efeitos |
+| [`w1_pesquisa_recursiva.clyx`](esbocos/w1_pesquisa_recursiva.clyx) | Recursão com `decreases`, fan-out aninhado |
+| [`w2_agente_de_codigo.clyx`](esbocos/w2_agente_de_codigo.clyx) | Sandbox como recurso afim, `effect sandbox`, compactação |
+| [`w3_reembolso.clyx`](esbocos/w3_reembolso.clyx) | `receive ... timeout`, mensagens, `write once` com `pause` |
+| [`w4_debate.clyx`](esbocos/w4_debate.clyx) | `rounds` com barreira, uma `Conversation` por agente |
+| [`w5_lote.clyx`](esbocos/w5_lote.clyx) | `try` e falha como valor, funções puras (`def`), limites de taxa |
+| [`w6_memoria.clyx`](esbocos/w6_memoria.clyx) | `entity` com chave, `ask` / `send`, `respond` antecipado |
+| [`w7_planejar_executar.clyx`](esbocos/w7_planejar_executar.clyx) | Plano gerado como `Graph[...]` tipado, `run` com verificação |
+| [`w8_corrida.clyx`](esbocos/w8_corrida.clyx) | `race ... first where`, `fork` de sandbox |
 
 ## Resultado
 
