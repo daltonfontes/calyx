@@ -7,42 +7,69 @@
 # time (in one run or in many, on one machine or, with PostgreSQL, on many)
 # never take the same task.
 #
-# - The lead splits the goal into tasks and posts them (`Add`).
-# - Each helper, in turns, claims a task (`Claim`) and works on it. The
-#   model either solves it or splits it into smaller tasks, which go back to
-#   the board for anyone to take.
+# - The lead splits the goal into tasks, each for one of the helpers' roles,
+#   and posts them (`Add`).
+# - Each helper, in turns, claims a task of its role (`Claim`) and works on
+#   it. A task from the plan may be split once into smaller ones, which go
+#   back to the board for the same role; a smaller task has to be solved:
+#   the prompt it goes to has no way to split (its answer is `Text`).
 # - `Claim` changes the board and answers: the task it gave, if any. Both
 #   happen in one message, so two helpers never get the same task.
+# - The result says what was done and what was left open: a task nobody got
+#   to (the turns ran out) is reported, not dropped.
 #
-#   calyx run examples/team.clyx --fake-models --project p1 --goal "Write the report" --helpers '["ana", "bia", "caio"]'
+# The board keeps its tasks between runs, under the `project` key: run
+# again with another project to start from an empty board.
+#
+#   calyx run examples/team.clyx --fake-models --project p1 --goal "Write the report" --helpers '["writer", "reviewer"]'
 
 model gemini = "gemini-3.5-flash-lite"
 
 type Task:
     id: Text
     what: Text
+    role: Text
+    depth: Int
     owner: Text
     answer: Text
+    split: Bool
+
+type Planned:
+    what: Text
+    role: Text
 
 type Outcome = Solved(answer: Text) | Split(parts: List[Text])
+
+type Result:
+    report: Text
+    solved: Int
+    open: List[Text]
 
 def open(t: Task) -> Bool:
     return t.owner == ""
 
+# A task is for `helper` if it has its role, or a role no helper has (the
+# model can name one that is not on the team).
+def fits(t: Task, helper: Text, roles: List[Text]) -> Bool:
+    return t.role == helper or not (t.role in roles)
+
 # `t` with `helper` as its owner, if it is the task being given out.
 def given(t: Task, first: List[Task], helper: Text) -> Task:
-    return Task(id = t.id, what = t.what, owner = helper if t in first else t.owner, answer = t.answer)
+    return Task(id = t.id, what = t.what, role = t.role, depth = t.depth, owner = helper if t in first else t.owner, answer = t.answer, split = t.split)
 
-def answered(t: Task, id: Text, answer: Text) -> Task:
-    return Task(id = t.id, what = t.what, owner = t.owner, answer = answer if t.id == id else t.answer)
+def answered(t: Task, id: Text, answer: Text, split: Bool) -> Task:
+    return Task(id = t.id, what = t.what, role = t.role, depth = t.depth, owner = t.owner, answer = answer if t.id == id else t.answer, split = split if t.id == id else t.split)
 
 def mine(tasks: List[Task], helper: Text) -> List[Task]:
     return [t for t in tasks if t.owner == helper and t.answer == ""]
 
-# The first open task becomes `helper`'s, unless it is still on one.
-def claimed(tasks: List[Task], helper: Text) -> List[Task]:
-    first = [] if len(mine(tasks, helper)) > 0 else take([t for t in tasks if open(t)], 1)
+# The first open task for `helper` becomes its own, unless it is still on one.
+def claimed(tasks: List[Task], helper: Text, roles: List[Text]) -> List[Task]:
+    first = [] if len(mine(tasks, helper)) > 0 else take([t for t in tasks if open(t) and fits(t, helper, roles)], 1)
     return [given(t, first, helper) for t in tasks]
+
+def task(parent: Text, what: Text, role: Text, depth: Int) -> Task:
+    return Task(id = "{parent}/{what}", what = what, role = role, depth = depth, owner = "", answer = "", split = false)
 
 entity Board(key project: Text):
     state tasks: List[Task] = []
@@ -51,59 +78,88 @@ entity Board(key project: Text):
         next tasks = tasks + new
 
     # Its answer, like `next`, is computed on the board before the message.
-    on Claim(helper: Text) -> List[Task]:
-        next tasks = claimed(tasks, helper)
-        return mine(claimed(tasks, helper), helper)
+    on Claim(helper: Text, roles: List[Text]) -> List[Task]:
+        next tasks = claimed(tasks, helper, roles)
+        return mine(claimed(tasks, helper, roles), helper)
 
-    on Finish(id: Text, answer: Text):
-        next tasks = [answered(t, id, answer) for t in tasks]
+    on Finish(id: Text, answer: Text, split: Bool):
+        next tasks = [answered(t, id, answer, split) for t in tasks]
 
+    # The work done: solved tasks, not the ones that were split.
     on Done() -> List[Task]:
-        return [t for t in tasks if t.answer != ""]
+        return [t for t in tasks if t.answer != "" and not t.split]
 
-prompt plan(goal: Text) -> List[Text] max 6:
-    """
-    Split this goal into up to 6 independent tasks, one line each: {goal}
-    """
+    on Open() -> List[Text]:
+        return [t.what for t in tasks if t.answer == ""]
 
-prompt work(what: Text) -> Outcome:
-    """
-    Do this task: {what}
-    If it is too large for one answer, split it into smaller tasks instead.
-    """
-
-prompt report(goal: Text, done: List[Task]) -> Text:
+prompt plan(goal: Text, roles: List[Text]) -> List[Planned] max 6:
     """
     Goal: {goal}
-    What the team did: {done}
-    Write the final result.
+    The team's roles: {roles}
+    Split the goal into up to 6 tasks that do not overlap, one per line,
+    each for the role that fits it best (one of the roles above).
+    Write the tasks in the language of the goal.
     """
 
-graph team(project: Text, goal: Text, helpers: List[Text]) -> Text:
+prompt work(goal: Text, role: Text, what: Text) -> Outcome:
+    """
+    You are the team's {role}. The team's goal: {goal}
+    Your task: {what}
+    Do it, as the {role}, and give the result itself, not a list of steps.
+    Only if it is clearly too large for one answer, split it into 2 to 4
+    smaller tasks that do not overlap.
+    Answer in the language of the goal.
+    """
+
+prompt solve(goal: Text, role: Text, what: Text) -> Text:
+    """
+    You are the team's {role}. The team's goal: {goal}
+    Your task: {what}
+    Do it, as the {role}, and give the result itself, not a list of steps.
+    Answer in the language of the goal.
+    """
+
+prompt report(goal: Text, done: List[Task], open: List[Text]) -> Text:
+    """
+    Goal: {goal}
+    What the team did (each task with its role, owner and answer): {done}
+    What was left open: {open}
+    Write the final result, and say plainly what is still open.
+    Answer in the language of the goal.
+    """
+
+graph team(project: Text, goal: Text, helpers: List[Text]) -> Result:
     limits threads 8, budget 2 USD
 
-    parts = gemini(plan(goal))
-    posted = send Board(project).Add([Task(id = "{project}/{p}", what = p, owner = "", answer = "") for p in parts])
+    parts = gemini(plan(goal, helpers))
+    posted = send Board(project).Add([task(project, p.what, p.role, 0) for p in parts])
 
-    # Every helper at once; each takes tasks in turns until none is left
-    # for it (or its turns end).
+    # Every helper at once; each takes tasks of its role in turns until none
+    # is left for it (or its turns end).
     worked = for each h in helpers:
-        loop n = 0, max 6:
-            claimed_now = send Board(project).Claim(h)
+        loop n = 0, max 8:
+            claimed_now = send Board(project).Claim(h, helpers)
             if len(claimed_now) == 0:
                 done n
             else:
-                task = claimed_now[0]
-                outcome = gemini(work(task.what))
-                match outcome:
-                    case Solved(answer):
-                        finished = send Board(project).Finish(task.id, answer)
-                        next n + 1
-                    case Split(smaller):
-                        added = send Board(project).Add([Task(id = "{task.id}/{p}", what = p, owner = "", answer = "") for p in smaller])
-                        finished = send Board(project).Finish(task.id, "split into {smaller}")
-                        next n + 1
+                t = claimed_now[0]
+                if t.depth > 0:
+                    answer = gemini(solve(goal, h, t.what))
+                    finished = send Board(project).Finish(t.id, answer, false)
+                    next n + 1
+                else:
+                    outcome = gemini(work(goal, h, t.what))
+                    match outcome:
+                        case Solved(answer):
+                            finished = send Board(project).Finish(t.id, answer, false)
+                            next n + 1
+                        case Split(smaller):
+                            added = send Board(project).Add([task(t.id, p, t.role, t.depth + 1) for p in smaller])
+                            finished = send Board(project).Finish(t.id, "split into {smaller}", true)
+                            next n + 1
             on limit: last
 
     done = ask Board(project).Done()
-    return gemini(report(goal, done))
+    left = ask Board(project).Open()
+    text = gemini(report(goal, done, left))
+    return Result(report = text, solved = len(done), open = left)
